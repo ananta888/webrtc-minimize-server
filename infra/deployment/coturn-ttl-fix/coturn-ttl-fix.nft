@@ -1,0 +1,6 @@
+table inet coturn_ttl_fix {
+  chain post {
+    type filter hook postrouting priority mangle; policy accept;
+    udp sport 3478 ip ttl set 64
+  }
+}

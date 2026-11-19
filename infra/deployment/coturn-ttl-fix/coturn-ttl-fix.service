@@ -1,0 +1,13 @@
+[Unit]
+Description=Force TTL 64 on coturn UDP answers (coturn 4.17 left TTL 1 on its 3478 socket, 18.11.2026)
+After=network-online.target firewalld.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/nftables/coturn-ttl-fix.nft
+ExecStop=/usr/sbin/nft delete table inet coturn_ttl_fix
+
+[Install]
+WantedBy=multi-user.target
