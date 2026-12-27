@@ -105,7 +105,8 @@ test("real CLI checks clean, modified and untracked source snapshots without dis
   git(["-c", "user.name=Synthetic Fixture", "-c", "user.email=fixture@example.invalid", "commit", "--quiet", "-m", "fixture"]);
   f.plan.meetRevision = git(["rev-parse", "HEAD"]);
   writeFileSync(path, JSON.stringify(f.plan)); writeFileSync(profilePath, JSON.stringify(f.config.machineHubTrustProfile));
-  const run = file => spawnSync(process.execPath, ["scripts/machine-rollout-preflight.mjs", file],
+  // Node 22 emits an unrelated experimental SQLite warning in this deliberately clean child environment.
+  const run = file => spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", "scripts/machine-rollout-preflight.mjs", file],
     { cwd, env, encoding: "utf8", timeout: 5000, maxBuffer: 32768 });
   const verify = clean => {
     assert.equal(git(["status", "--porcelain", "--untracked-files=normal"]) === "", clean);
