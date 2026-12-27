@@ -63,6 +63,9 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="6" height="5" rx="1"/><rect x="15" y="14" width="6" height="5" rx="1"/><path d="M9 7.5h3a3 3 0 013 3v3.5"/></svg>
           <span>Diagramme</span>
         </button>
+        <button id="codecompass-navigation" type="button" class="nav-item" [class.active]="activeSection() === 'codecompass'" [attr.aria-current]="activeSection() === 'codecompass' ? 'page' : null" (click)="show('codecompass')">
+          <span>CodeCompass</span>
+        </button>
         <button id="broadcast-navigation" type="button" class="nav-item" [class.active]="activeSection() === 'broadcast'" [attr.aria-current]="activeSection() === 'broadcast' ? 'page' : null" (click)="show('broadcast')">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8a6 6 0 000 8M5 5a10 10 0 000 14M16 8a6 6 0 010 8M19 5a10 10 0 010 14"/><circle cx="12" cy="12" r="2"/></svg>
           <span>Broadcast</span>
@@ -100,7 +103,7 @@
 
     <main class="app-main">
       @if (session.joined()) {
-        <app-codecompass-room-panel />
+        <app-codecompass-room-panel [hidden]="activeSection() !== 'codecompass'" />
         <div id="room-audio" class="remote-audio" aria-label="Aktive Remote-Audiospuren">
           @for (item of mesh.remoteAudio(); track item.key) {
             <span class="media-label audio-label">{{ item.peerName }} · {{ mediaLabel(item.source) }}</span>
@@ -537,6 +540,9 @@
         />
       }
 
+      @if (activeSection() === 'codecompass' && !session.joined()) {
+        <section class="surface"><h2>CodeCompass</h2><p>Für die gemeinsame Ansicht zuerst einem Raum beitreten.</p><a href="https://webrtc.ananta.de/codecompass/#guide" target="_blank" rel="noopener noreferrer">CodeCompass einzeln öffnen</a></section>
+      }
       @if (activeSection() === 'chat') {
         <section class="view-header">
           <div><button class="back-link" type="button" (click)="show('live')">← Zum Live-Raum</button><p class="eyebrow">DataChannel</p><h1>Raumchat</h1><p>Nachrichten laufen direkt und verschlüsselt zwischen den verbundenen Browsern.</p></div>

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { chromium } from "playwright";
+import { chromium, firefox } from "playwright";
 import { createAppServer } from "../src/server.js";
 
 test("CodeCompass example link passes through actual isolated peer chat, never auto-opens", { timeout: 45_000 }, async (t) => {
@@ -12,7 +12,7 @@ test("CodeCompass example link passes through actual isolated peer chat, never a
   await new Promise((resolve,reject)=>{app.server.once("error",reject);app.server.listen(0,"127.0.0.1",resolve)});
   const origin=`http://127.0.0.1:${app.server.address().port}`;
   t.after(async()=>{for(const socket of app.webSocketServer.clients)socket.terminate();await new Promise(r=>app.server.close(r))});
-  const browser=await chromium.launch({headless:true});
+  const browser=await (process.env.CC_MEET_BROWSER==="firefox"?firefox:chromium).launch({headless:true});
   t.after(()=>browser.close());
   const a=await browser.newContext(), b=await browser.newContext();
   const host=await a.newPage(), peer=await b.newPage();
@@ -50,6 +50,7 @@ test("CodeCompass example link passes through actual isolated peer chat, never a
   for(const ctx of [a,b])await ctx.route("**/codecompass/",r=>process.env.CC_VIEWER_HTML
     ? r.fulfill({path:process.env.CC_VIEWER_HTML,contentType:"text/html"})
     : r.fulfill({contentType:"text/html",body:"<html><title>CodeCompass fixture</title><body>Public viewer</body></html>"}));
+  await host.locator("#codecompass-navigation").click();await peer.locator("#codecompass-navigation").click();
   const hp=host.locator("app-codecompass-room-panel"), pp=peer.locator("app-codecompass-room-panel");
   await hp.locator("summary").click();await pp.locator("summary").click();
   assert.equal(await pp.getByRole("button",{name:"Ansicht teilen",exact:true}).count(),0);
@@ -81,6 +82,7 @@ test("CodeCompass example link passes through actual isolated peer chat, never a
   await pp.getByRole("button",{name:"Presenter folgen",exact:true}).click();
   const viewer2=await againPeer;
   await viewer2.waitForURL("**/codecompass/#guide");
+  await host.locator(".nav-item",{hasText:"Live"}).click();
   await host.locator("#leave-room").click();
   await pp.getByRole("button",{name:"Folgen beenden",exact:true}).waitFor({state:"hidden",timeout:10000});
   assert.equal(await pp.getByRole("link",{name:"Geteilte Ansicht einzeln öffnen"}).count(),0);

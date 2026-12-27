@@ -75,7 +75,7 @@ import { PresentationStageService } from "../../webrtc/presentation-stage.servic
 import { MeshAnalysisComponent } from "../../mesh-analysis/mesh-analysis.component";
 import { MachinePermissionsPanelComponent } from "../machine/machine-permissions-panel.component";
 
-type AppSection = "rooms" | "live" | "broadcast" | "captions" | "analysis" | "chat" | "settings" | "whiteboard" | "diagram";
+type AppSection = "rooms" | "live" | "broadcast" | "captions" | "analysis" | "chat" | "settings" | "whiteboard" | "diagram" | "codecompass";
 
 @Component({
   selector: "app-room-page",
@@ -259,7 +259,7 @@ export class RoomPageComponent implements OnInit, OnDestroy {
       this.stage.setFullscreen(Boolean(document.fullscreenElement));
     });
     const params = new URLSearchParams(location.search);
-    if (new Set<AppSection>(["rooms", "live", "broadcast", "captions", "analysis", "chat", "settings", "whiteboard", "diagram"]).has(params.get("section") as AppSection)) {
+    if (new Set<AppSection>(["rooms", "live", "broadcast", "captions", "analysis", "chat", "settings", "whiteboard", "diagram", "codecompass"]).has(params.get("section") as AppSection)) {
       this.activeSection.set(params.get("section") as AppSection);
     }
     this.roomInput.set(params.get("room") || "");
