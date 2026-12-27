@@ -103,7 +103,7 @@
 
     <main class="app-main">
       @if (session.joined()) {
-        <app-codecompass-room-panel [hidden]="activeSection() !== 'codecompass'" />
+        <app-codecompass-room-panel [roomTitle]="currentRoomTitle()" [hidden]="activeSection() !== 'codecompass'" />
         <div id="room-audio" class="remote-audio" aria-label="Aktive Remote-Audiospuren">
           @for (item of mesh.remoteAudio(); track item.key) {
             <span class="media-label audio-label">{{ item.peerName }} · {{ mediaLabel(item.source) }}</span>
@@ -541,7 +541,14 @@
       }
 
       @if (activeSection() === 'codecompass' && !session.joined()) {
-        <section class="surface"><h2>CodeCompass</h2><p>Für die gemeinsame Ansicht zuerst einem Raum beitreten.</p><a href="https://webrtc.ananta.de/codecompass/#guide" target="_blank" rel="noopener noreferrer">CodeCompass einzeln öffnen</a></section>
+        <section class="surface"><h2>CodeCompass</h2><p>Dieser Browser-Tab hat aktuell keine aktive Raumverbindung. CodeCompass kann auch einzeln verwendet werden.</p>
+          @if(roomInput().trim()){
+            <p>Ausgewählt: {{ currentRoom()?.title || roomInput() }} · {{ selectedMode() === 'pair' ? 'Pair (2 Geräte)' : 'Raum' }}</p>
+            <button type="button" class="button primary" [disabled]="!canEnter()" (click)="joinCodeCompass()">Ausgewähltem Raum beitreten und CodeCompass öffnen</button>
+          }
+          <button type="button" class="button" (click)="show('rooms')">Raum oder Pair wählen</button>
+          @if(!canEnter()){<button type="button" class="button" [disabled]="auth.busy() || !auth.authorizationReady()" (click)="auth.login('/?section=codecompass')">Mit Ananta-Konto anmelden</button>}
+          <a href="https://webrtc.ananta.de/codecompass/#guide" target="_blank" rel="noopener noreferrer">CodeCompass einzeln öffnen</a></section>
       }
       @if (activeSection() === 'chat') {
         <section class="view-header">

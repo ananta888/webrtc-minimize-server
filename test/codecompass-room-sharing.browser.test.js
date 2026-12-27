@@ -22,8 +22,15 @@ test("CodeCompass example link passes through actual isolated peer chat, never a
   await host.locator("#create-room").click();
   await host.waitForFunction(()=>document.querySelector("#room-id").value.startsWith("room-"));
   const roomId=await host.locator("#room-id").inputValue();
-  await host.locator("#join-room").click();
+  await host.locator("#codecompass-navigation").click();
+  await host.getByText("Dieser Browser-Tab hat aktuell keine aktive Raumverbindung.",{exact:false}).waitFor();
+  await host.getByRole("button",{name:"Ausgewähltem Raum beitreten und CodeCompass öffnen",exact:true}).click();
   await host.locator("#connection-status",{hasText:"Signaling verbunden"}).waitFor();
+  await host.locator("app-codecompass-room-panel").locator("summary").click();
+  await host.locator("app-codecompass-room-panel").getByText(/Meet-Raum · verbunden/).waitFor();
+  assert.equal(await host.getByText("Dieser Browser-Tab hat aktuell keine aktive Raumverbindung.",{exact:false}).count(),0);
+  await host.locator("app-codecompass-room-panel").locator("summary").click();
+  await host.locator(".nav-item",{hasText:"Live"}).click();
   await peer.goto(`${origin}/?room=${roomId}`);
   await peer.locator("#display-name").fill("CodeCompass receiver");
   await peer.locator("#join-room").click();

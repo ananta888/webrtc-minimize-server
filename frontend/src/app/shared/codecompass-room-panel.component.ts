@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, OnDestroy, computed, effect, signal } from "@angular/core";
+import { ChangeDetectionStrategy, Component, OnDestroy, computed, effect, signal, input } from "@angular/core";
 import { RoomSessionService } from "../webrtc/room-session.service";
 import { RoomModerationService } from "../webrtc/room-moderation.service";
 import { PeerMeshService } from "../webrtc/peer-mesh.service";
@@ -13,6 +13,7 @@ const timeoutMs = 5500;
   selector: "app-codecompass-room-panel", standalone: true, changeDetection: ChangeDetectionStrategy.OnPush,
   template: `<details class="cc-panel">
     <summary>CodeCompass im Raum @if(sharing()){ · teilst du } @if(following()){ · du folgst }</summary>
+    <p><b>{{ roomTitle() }}</b> · {{ roomLabel() }} · verbunden</p>
     <p>Nur öffentliche Ansicht und ausgewählter Lean-Knoten. Keine Chats, Schlüssel, Lernprofile oder Bildschirmaufnahme.</p>
     <div class="cc-actions">
       <a href="https://webrtc.ananta.de/codecompass/#guide" target="_blank" rel="noopener noreferrer">CodeCompass öffnen</a>
@@ -24,7 +25,7 @@ const timeoutMs = 5500;
     @if (latest() && !sharing()) {
       <a [href]="latest()!.url" target="_blank" rel="noopener noreferrer">Geteilte Ansicht einzeln öffnen</a>
     }
-    <small role="status">{{ status() }}</small>
+    <small role="status">{{ displayStatus() }}</small>
   </details>`,
   styles:[`.cc-panel{margin:.5rem 0;padding:.6rem;border:1px solid currentColor;border-radius:.5rem;overflow-wrap:anywhere}
   summary{cursor:pointer;font-weight:600}.cc-actions{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
@@ -32,6 +33,8 @@ const timeoutMs = 5500;
   small{display:block;margin-top:.4rem}`],
 })
 export class CodeCompassRoomPanelComponent implements OnDestroy {
+  readonly roomTitle=input("");
+  readonly roomLabel=computed(()=>this.session.mode()==="pair"?"Pair · 2 Geräte":"Meet-Raum");
   readonly sharing = signal(false);
   readonly following = signal(false);
   readonly latest = signal<{url:string;at:number} | null>(null);
@@ -44,6 +47,14 @@ export class CodeCompassRoomPanelComponent implements OnDestroy {
     return p && members.some(m=>m.peerId===p) ? p : "";
   });
   readonly canShare = computed(()=>!!this.presenter() && this.presenter()===this.session.peerId() && !this.mesh.machineReceive.isMachine(this.session.peerId()));
+  readonly displayStatus=computed(()=>{
+    if(this.sharing()||this.following()||this.latest())return this.status();
+    if(!this.session.joined())return "Dieser Tab ist nicht verbunden.";
+    if(!this.mesh.overlayReady()||this.mesh.membershipEpoch()<1)return "Du bist beigetreten. Warte auf die verschlüsselte Datenverbindung eines weiteren Teilnehmers.";
+    if(!this.presenter())return "Raumverbindung steht. Raumrollen werden noch abgeglichen.";
+    if(this.canShare())return "Du bist Presenter bzw. Raum-Owner. Ansicht teilen ist möglich.";
+    return "Du bist verbunden. Sobald der Presenter die Ansicht teilt, kannst du freiwillig folgen.";
+  });
   private popup:Window|null=null;
   private roomKey="";
   private epochKey="";

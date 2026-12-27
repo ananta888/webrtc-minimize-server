@@ -375,6 +375,10 @@ export class RoomPageComponent implements OnInit, OnDestroy {
     await this.enterRoom(room.roomId, "room", { clearWorkspaceInvite: true });
   }
 
+  async joinCodeCompass(): Promise<void> {
+    await this.enterRoom(this.roomInput(),this.selectedMode(),{clearWorkspaceInvite:this.selectedMode()==="room",section:"codecompass"});
+  }
+
   async join(): Promise<void> {
     await this.enterRoom(this.roomInput(), this.selectedMode(), {
       clearWorkspaceInvite: this.selectedMode() === "room",
@@ -711,7 +715,7 @@ export class RoomPageComponent implements OnInit, OnDestroy {
   private async enterRoom(
     roomId: string,
     mode: RoomMode,
-    options: { clearWorkspaceInvite: boolean },
+    options: { clearWorkspaceInvite: boolean; section?: AppSection },
   ): Promise<void> {
     this.clearMessages();
     const room = roomId.trim().toLowerCase();
@@ -722,7 +726,7 @@ export class RoomPageComponent implements OnInit, OnDestroy {
       return;
     }
     if (this.session.joined() && this.session.roomId() === room && this.session.mode() === mode) {
-      this.activeSection.set("live");
+      this.activeSection.set(options.section||"live");
       return;
     }
     if (this.session.joined()) {
@@ -737,7 +741,7 @@ export class RoomPageComponent implements OnInit, OnDestroy {
     history.replaceState(null, "", `/?room=${encodeURIComponent(room)}&mode=${mode}`);
     try {
       await this.session.join(room, name, mode);
-      this.activeSection.set("live");
+      this.activeSection.set(options.section||"live");
       void this.directory.load();
     } catch (error) {
       this.pageError.set(error instanceof Error ? error.message : "Beitritt fehlgeschlagen");

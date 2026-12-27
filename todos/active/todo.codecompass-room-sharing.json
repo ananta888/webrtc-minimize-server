@@ -58,7 +58,8 @@
         "4 focused frontend tests pass",
         "Angular production build passes",
         "Node 22.24.0 actual isolated 2-peer browser chat: link delivered, foreign/query invalid link remains text, no navigation/capture.",
-        "R1b exact public static index and hashed asset deployed 2026-12-27; isolated actual 2-peer browser acceptance passed. Public authenticated two-peer verification remains separate."
+        "R1b exact public static index and hashed asset deployed 2026-12-27; isolated actual 2-peer browser acceptance passed. Public authenticated two-peer verification remains separate.",
+        "Actual public authenticated isolated normal room and Pair (Chromium + Firefox): no capture, canonical link, explicit follow, navigation, stop. Two synthetic Keycloak identities removed."
       ]
     },
     {
@@ -81,7 +82,8 @@
         "Actual Chromium two-room-peer encrypted overlay with full R11 HTML: selected DepthBounds lemma visible in follower, explicit stop and leave stop, no auto-open or capture.",
         "Production image sources frontend/src and src exactly match current base (1757fb6 vs 307e982); derived image built and staged, not activated.",
         "check:prepare passed; full Node suite running, initial Firefox lack and Node SQLite warning require rerun.",
-        "R1b exact public static index and hashed asset deployed 2026-12-27; isolated actual 2-peer browser acceptance passed. Public authenticated two-peer verification remains separate."
+        "R1b exact public static index and hashed asset deployed 2026-12-27; isolated actual 2-peer browser acceptance passed. Public authenticated two-peer verification remains separate.",
+        "Actual public authenticated isolated normal room and Pair (Chromium + Firefox): no capture, canonical link, explicit follow, navigation, stop. Two synthetic Keycloak identities removed."
       ]
     },
     {
@@ -105,7 +107,7 @@
       "status": "partial",
       "priority": "P1",
       "risk": "medium",
-      "progress_percent": 75,
+      "progress_percent": 90,
       "depends_on": [
         "canonical-share",
         "presenter-follow",
@@ -116,7 +118,8 @@
         "Rückrollpfad und Quellstand dokumentiert; bestehende CodeCompass-API, Keycloak, WebRTC-Funktion verifiziert."
       ],
       "evidence": [
-        "Atomic static R1b live; 2 added and 62 retained, exact backup verified, no Meet backend or CodeCompass API restart. Six native failures reproduced on original 1757fb6; CLI warning test fixed 37/37. Public HTTPS root and API/Wiki verified; authenticated two-peer public test and RoomLink remain."
+        "Atomic static R1b live; 2 added and 62 retained, exact backup verified, no Meet backend or CodeCompass API restart. Six native failures reproduced on original 1757fb6; CLI warning test fixed 37/37. Public HTTPS root and API/Wiki verified; authenticated two-peer public test and RoomLink remain.",
+        "R1d public status and direct rejoin live: 3 targeted regression tests passed, public disconnected Pair Chromium/Firefox validated. No backend restart. RoomLink implementation/acceptance still open."
       ]
     }
   ],
