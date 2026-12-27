@@ -66,6 +66,9 @@
         <button id="codecompass-navigation" type="button" class="nav-item" [class.active]="activeSection() === 'codecompass'" [attr.aria-current]="activeSection() === 'codecompass' ? 'page' : null" (click)="show('codecompass')">
           <span>CodeCompass</span>
         </button>
+        <button id="second-brain-navigation" type="button" class="nav-item" [class.active]="activeSection() === 'second-brain'" [attr.aria-current]="activeSection() === 'second-brain' ? 'page' : null" (click)="show('second-brain')">
+          <span>Second Brain</span>
+        </button>
         <button id="broadcast-navigation" type="button" class="nav-item" [class.active]="activeSection() === 'broadcast'" [attr.aria-current]="activeSection() === 'broadcast' ? 'page' : null" (click)="show('broadcast')">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8a6 6 0 000 8M5 5a10 10 0 000 14M16 8a6 6 0 010 8M19 5a10 10 0 010 14"/><circle cx="12" cy="12" r="2"/></svg>
           <span>Broadcast</span>
@@ -549,6 +552,15 @@
           <button type="button" class="button" (click)="show('rooms')">Raum oder Pair wählen</button>
           @if(!canEnter()){<button type="button" class="button" [disabled]="auth.busy() || !auth.authorizationReady()" (click)="auth.login('/?section=codecompass')">Mit Ananta-Konto anmelden</button>}
           <a href="https://webrtc.ananta.de/codecompass/#guide" target="_blank" rel="noopener noreferrer">CodeCompass einzeln öffnen</a></section>
+      }
+      @if (activeSection() === 'second-brain') {
+        @if (auth.authenticated()) {
+          <app-second-brain-launcher [identityKey]="auth.claims()?.['iss'] + '|' + auth.claims()?.['sub']" />
+        } @else {
+          <section class="surface"><h2>Privates Second Brain</h2><p>Deine persönliche Briefablage ist unabhängig von Meet-Räumen. Melde dich an, um den privaten Gerätezugang zu konfigurieren.</p>
+            <button type="button" class="button primary" [disabled]="auth.busy() || !auth.authorizationReady()" (click)="auth.login('/?section=second-brain')">Mit Ananta-Konto anmelden</button>
+          </section>
+        }
       }
       @if (activeSection() === 'chat') {
         <section class="view-header">

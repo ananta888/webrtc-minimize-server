@@ -50,6 +50,7 @@ import { RoomParticipantListComponent } from "../../shared/room-participant-list
 import { BreakoutControlsComponent } from "../../shared/breakout-controls.component";
 import { WhiteboardBoardComponent } from "../../shared/whiteboard-board.component";
 import { DiagramPanelComponent } from "../../shared/diagram-panel.component";
+import { SecondBrainLauncherComponent } from "../../shared/second-brain-launcher.component";
 import { CodeCompassRoomPanelComponent } from "../../shared/codecompass-room-panel.component";
 import { SharedNotesPanelComponent } from "../../shared/shared-notes-panel.component";
 import { PollPanelComponent } from "../../shared/poll-panel.component";
@@ -75,7 +76,7 @@ import { PresentationStageService } from "../../webrtc/presentation-stage.servic
 import { MeshAnalysisComponent } from "../../mesh-analysis/mesh-analysis.component";
 import { MachinePermissionsPanelComponent } from "../machine/machine-permissions-panel.component";
 
-type AppSection = "rooms" | "live" | "broadcast" | "captions" | "analysis" | "chat" | "settings" | "whiteboard" | "diagram" | "codecompass";
+type AppSection = "rooms" | "live" | "broadcast" | "captions" | "analysis" | "chat" | "settings" | "whiteboard" | "diagram" | "codecompass" | "second-brain";
 
 @Component({
   selector: "app-room-page",
@@ -95,6 +96,7 @@ type AppSection = "rooms" | "live" | "broadcast" | "captions" | "analysis" | "ch
     LocalPreviewSilenceDirective,
     DiagramPanelComponent,
     CodeCompassRoomPanelComponent,
+    SecondBrainLauncherComponent,
     MediaMosaicComponent,
     MeshAnalysisComponent,
     MachinePermissionsPanelComponent,
@@ -259,7 +261,7 @@ export class RoomPageComponent implements OnInit, OnDestroy {
       this.stage.setFullscreen(Boolean(document.fullscreenElement));
     });
     const params = new URLSearchParams(location.search);
-    if (new Set<AppSection>(["rooms", "live", "broadcast", "captions", "analysis", "chat", "settings", "whiteboard", "diagram", "codecompass"]).has(params.get("section") as AppSection)) {
+    if (new Set<AppSection>(["rooms", "live", "broadcast", "captions", "analysis", "chat", "settings", "whiteboard", "diagram", "codecompass", "second-brain"]).has(params.get("section") as AppSection)) {
       this.activeSection.set(params.get("section") as AppSection);
     }
     this.roomInput.set(params.get("room") || "");
