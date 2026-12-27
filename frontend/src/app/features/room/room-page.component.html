@@ -100,6 +100,7 @@
 
     <main class="app-main">
       @if (session.joined()) {
+        <app-codecompass-room-panel />
         <div id="room-audio" class="remote-audio" aria-label="Aktive Remote-Audiospuren">
           @for (item of mesh.remoteAudio(); track item.key) {
             <span class="media-label audio-label">{{ item.peerName }} · {{ mediaLabel(item.source) }}</span>
@@ -465,7 +466,7 @@
             </div>
             <app-room-chat-log id="chat-log" class="chat-log" aria-live="polite" [entries]="mesh.chat()" />
             <form id="chat-form" class="chat-form" (submit)="$event.preventDefault(); sendChat()">
-              <input id="chat-message" maxlength="2000" autocomplete="off" placeholder="Nachricht schreiben…" [disabled]="!session.joined()" [ngModel]="chatInput()" (ngModelChange)="chatInput.set($event)" name="chatMessage">
+              <input id="chat-message" maxlength="2000" autocomplete="off" placeholder="Nachricht oder CodeCompass-Link…" [disabled]="!session.joined()" [ngModel]="chatInput()" (ngModelChange)="chatInput.set($event)" name="chatMessage">
               <button class="send-button" type="submit" [disabled]="!session.joined() || !chatInput().trim()" aria-label="Nachricht senden">↑</button>
             </form>
           </section>
@@ -543,7 +544,7 @@
         <section class="surface chat-page">
           <app-room-chat-log id="chat-log" class="chat-log expanded" aria-live="polite" [entries]="mesh.chat()" [showEmpty]="true" />
           <form id="chat-form" class="chat-form large" (submit)="$event.preventDefault(); sendChat()">
-            <input id="chat-message" maxlength="2000" autocomplete="off" placeholder="Nachricht an alle Peers" [disabled]="!session.joined()" [ngModel]="chatInput()" (ngModelChange)="chatInput.set($event)" name="chatMessage">
+            <input id="chat-message" maxlength="2000" autocomplete="off" placeholder="Nachricht oder CodeCompass-Link an alle Peers" [disabled]="!session.joined()" [ngModel]="chatInput()" (ngModelChange)="chatInput.set($event)" name="chatMessage">
             <button class="button primary" type="submit" [disabled]="!session.joined() || !chatInput().trim()">Senden</button>
           </form>
         </section>

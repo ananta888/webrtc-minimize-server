@@ -50,6 +50,7 @@ import { RoomParticipantListComponent } from "../../shared/room-participant-list
 import { BreakoutControlsComponent } from "../../shared/breakout-controls.component";
 import { WhiteboardBoardComponent } from "../../shared/whiteboard-board.component";
 import { DiagramPanelComponent } from "../../shared/diagram-panel.component";
+import { CodeCompassRoomPanelComponent } from "../../shared/codecompass-room-panel.component";
 import { SharedNotesPanelComponent } from "../../shared/shared-notes-panel.component";
 import { PollPanelComponent } from "../../shared/poll-panel.component";
 import { MediaStreamDirective } from "../../shared/media-stream.directive";
@@ -93,6 +94,7 @@ type AppSection = "rooms" | "live" | "broadcast" | "captions" | "analysis" | "ch
     MediaStreamDirective,
     LocalPreviewSilenceDirective,
     DiagramPanelComponent,
+    CodeCompassRoomPanelComponent,
     MediaMosaicComponent,
     MeshAnalysisComponent,
     MachinePermissionsPanelComponent,

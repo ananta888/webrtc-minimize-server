@@ -1,0 +1,19 @@
+Third-party acknowledgements
+============================
+
+This project includes the existing bpmn-js 18.31.1 modeler (Camunda
+Services GmbH), under the bpmn.io license, not the plain MIT license:
+https://github.com/bpmn-io/bpmn-js/blob/develop/LICENSE
+The bpmn.io watermark and hyperlink must remain visible and unmodified.
+The exact reviewed license is included in the Angular build's
+dist/3rdpartylicenses.txt and node_modules/bpmn-js/LICENSE.
+
+The existing inherits-browser@0.1.0 package is under ISC; its exact
+copyright and license are present in dist/3rdpartylicenses.txt and
+node_modules/inherits-browser/LICENSE. https://opensource.org/license/isc
+
+Other bundled npm dependency notices are collected in dist/3rdpartylicenses.txt.
+The integrated diagram editor assets are derived from draw.io and are
+separately attributed under third_party/drawio/LICENSE and
+third_party/drawio/NOTICE. This software is not an official draw.io or
+Atlassian product. The original source and attribution files are retained.

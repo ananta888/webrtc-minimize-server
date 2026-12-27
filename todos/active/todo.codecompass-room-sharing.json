@@ -1,0 +1,162 @@
+{
+  "$schema": "../todo.track.schema.json",
+  "version": 1,
+  "owner": "webrtc-minimize-server",
+  "track": "codecompass-room-sharing",
+  "purpose": "CodeCompass im bestehenden Meet-Raum verwenden, ohne separaten Koordinator oder Offenlegung von Chat, Profilen, API-Schlüsseln.",
+  "goal": "Öffentliche Beispielansicht bewusst teilen, optional Presenter folgen und nach ausdrücklicher Paarfreigabe lokale Agentenaufträge austauschen.",
+  "status": "in_progress",
+  "created": "2026-12-27",
+  "updated": "2026-12-27",
+  "status_scale": [
+    "todo",
+    "in_progress",
+    "partial",
+    "blocked",
+    "done"
+  ],
+  "priority_scale": [
+    "P0",
+    "P1",
+    "P2",
+    "P3"
+  ],
+  "risk_scale": [
+    "low",
+    "medium",
+    "high",
+    "critical"
+  ],
+  "milestones": [
+    {
+      "id": "M1",
+      "title": "CodeCompass-Raumfreigabe und sichere Peer-Zusammenarbeit",
+      "task_ids": [
+        "canonical-share",
+        "presenter-follow",
+        "roomlink",
+        "release"
+      ],
+      "status": "in_progress"
+    }
+  ],
+  "tasks": [
+    {
+      "id": "canonical-share",
+      "title": "Explizite CodeCompass-Instanzfreigabe über vorhandenen Raumchat",
+      "status": "in_progress",
+      "priority": "P1",
+      "risk": "low",
+      "progress_percent": 90,
+      "acceptance_criteria": [
+        "Nur HTTPS auf webrtc.ananta.de/codecompass/ oder lean-3d.html; ausschließlich bekannte public view fragments, keine Query, Credentials oder privaten Inhalte.",
+        "Lokaler Benutzer sendet per Klick; Empfänger öffnet explizit, ohne automatische Navigation.",
+        "Deterministische Tests für gültige Beispiele und fremde Origins, Secret-Parameter, ungültige Fragmente."
+      ],
+      "evidence": [
+        "npm run todos:validate: 54 tracks accepted",
+        "4 focused frontend tests pass",
+        "Angular production build passes",
+        "Node 22.24.0 actual isolated 2-peer browser chat: link delivered, foreign/query invalid link remains text, no navigation/capture."
+      ]
+    },
+    {
+      "id": "presenter-follow",
+      "title": "Optionaler Follow-Presenter-Modus über bestehenden verschlüsselten Peer-Overlay",
+      "status": "in_progress",
+      "priority": "P1",
+      "risk": "medium",
+      "progress_percent": 90,
+      "depends_on": [
+        "canonical-share"
+      ],
+      "acceptance_criteria": [
+        "Explizites Teilen und Folgen; nur öffentliche Ansicht/Knoten, keine Chat- oder Profildaten.",
+        "Aktuelle Membership-Epoche, originPeerId, aktuelle Owner/Presenter-Rechte und Wiederholungsschutz prüfen; bei Leave/Widerruf stoppen.",
+        "Zwei getrennte lokale Browser mit tatsächlichem Peer-Pfad testen."
+      ],
+      "evidence": [
+        "Strict room, origin peer, current moderation/membership epoch, monotonic replay rejection.",
+        "Actual Chromium two-room-peer encrypted overlay with full R11 HTML: selected DepthBounds lemma visible in follower, explicit stop and leave stop, no auto-open or capture.",
+        "Production image sources frontend/src and src exactly match current base (1757fb6 vs 307e982); derived image built and staged, not activated.",
+        "check:prepare passed; full Node suite running, initial Firefox lack and Node SQLite warning require rerun."
+      ]
+    },
+    {
+      "id": "roomlink",
+      "title": "CodeCompass RoomLink über verifizierte Meet-Sitzung und Peer-Zustimmung",
+      "status": "todo",
+      "priority": "P1",
+      "risk": "high",
+      "progress_percent": 0,
+      "depends_on": [
+        "presenter-follow"
+      ],
+      "acceptance_criteria": [
+        "Nur ausdrücklich autorisiertes Teilnehmerpaar, verifizierter Raum und kurzlebige Berechtigung; keine privaten Fragen per Broadcast.",
+        "Peer-lokale Agentenarbeit, keine automatische Paid-Route oder geteilten GPU-Speicher; echte Zwei-Browser-Abnahme."
+      ]
+    },
+    {
+      "id": "release",
+      "title": "Isolierte Browserabnahme und bestehendes Meet-Deployment mit Rollback",
+      "status": "todo",
+      "priority": "P1",
+      "risk": "medium",
+      "progress_percent": 0,
+      "depends_on": [
+        "canonical-share",
+        "presenter-follow",
+        "roomlink"
+      ],
+      "acceptance_criteria": [
+        "Repo-Gates und isolierte Zwei-Teilnehmer-Abnahme bestanden; keine laufende öffentliche Sitzung beeinträchtigen.",
+        "Rückrollpfad und Quellstand dokumentiert; bestehende CodeCompass-API, Keycloak, WebRTC-Funktion verifiziert."
+      ]
+    }
+  ],
+  "critical_path_tasks": [
+    "canonical-share",
+    "presenter-follow",
+    "roomlink",
+    "release"
+  ],
+  "tasks_status_summary": {
+    "total": 4,
+    "by_status": {
+      "todo": 2,
+      "in_progress": 2,
+      "partial": 0,
+      "blocked": 0,
+      "done": 0
+    },
+    "progress_percent_done": 0,
+    "by_priority": {
+      "P0": 0,
+      "P1": 4,
+      "P2": 0,
+      "P3": 0
+    },
+    "by_risk": {
+      "low": 1,
+      "medium": 2,
+      "high": 1,
+      "critical": 0
+    },
+    "critical_path": {
+      "total": 4,
+      "done": 0,
+      "remaining": 4
+    },
+    "milestones": {
+      "total": 1,
+      "todo": 0,
+      "in_progress": 1,
+      "blocked": 0,
+      "done": 0
+    }
+  },
+  "summary_notes": [
+    "Locally verified share and presenter follow. Public Meet remains unchanged until block gate; peer-agent RoomLink not yet connected. No provider keys/PII or GPU."
+  ]
+}

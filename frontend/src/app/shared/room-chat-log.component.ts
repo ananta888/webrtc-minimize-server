@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, Input } from "@angular/core";
+import { codecompassRoomLink } from "./codecompass-room-link";
 
 /** Display data only. Membership classification is owned by PeerMeshService. */
 export interface RoomChatEntry {
@@ -26,13 +27,17 @@ export function chatReplyReference(entry: RoomChatEntry): boolean {
         @if (isMachine(entry)) { <span class="chat-kind" title="Nachricht eines als Maschine zugelassenen Teilnehmers">KI-Nachricht</span> }
         @if (hasReply(entry)) { <span class="chat-reference" title="Vom Absender angegebener Bezug auf einen Chatbeitrag; keine Bestätigung der inhaltlichen Verarbeitung">Antwort</span> }
       </div>
-      <span>{{ entry.text }}</span>
+      @if (!entry.system && !isMachine(entry) && roomLink(entry.text); as link) {
+        <a [href]="link" target="_blank" rel="noopener noreferrer">CodeCompass-Beispiel öffnen ↗</a>
+        <small>{{ entry.text }}</small>
+      } @else { <span>{{ entry.text }}</span> }
     </div>
   } @empty {
     @if (showEmpty) { <div class="list-empty"><span aria-hidden="true">···</span><strong>Noch keine Nachrichten</strong><p>Nach dem Beitritt verbindet sich der Peer-Chat automatisch.</p></div> }
   }`,
   styles: [`.chat-author { display: flex; flex-wrap: wrap; align-items: baseline; gap: .45rem; }
     .chat-entry .chat-kind { border: 1px solid currentColor; border-radius: .3rem; padding: 0 .3rem; font-size: .66rem; color: #d8c9ff; }
+    .chat-entry small { display:block; overflow-wrap:anywhere; }
     .chat-entry .chat-reference { color: var(--muted); font-size: .68rem; }`],
 })
 export class RoomChatLogComponent {
@@ -40,4 +45,5 @@ export class RoomChatLogComponent {
   @Input() showEmpty = false;
   readonly isMachine = machineChatMessage;
   readonly hasReply = chatReplyReference;
+  readonly roomLink = codecompassRoomLink;
 }
