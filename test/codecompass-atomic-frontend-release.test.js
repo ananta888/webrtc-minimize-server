@@ -1,0 +1,37 @@
+import fs from "node:fs";
+import path from "node:path";
+import os from "node:os";
+import { createHash } from "node:crypto";
+import assert from "node:assert/strict";
+import test from "node:test";
+import { planRelease, applyRelease, rollbackRelease } from "../scripts/codecompass-atomic-frontend-release.mjs";
+const hash = text=>createHash("sha256").update(text).digest("hex");
+test("atomic static upgrade preserves old chunks and verifies rollback", t=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),"cc-release-test-"));
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const live=path.join(root,"live"),stage=path.join(root,"stage"),backup=path.join(root,"old-index.html");
+ fs.mkdirSync(live);fs.mkdirSync(stage);
+ const old='<script src="main-OLD12345.js"></script>',next='<script src="main-NEW12345.js"></script>';
+ fs.writeFileSync(path.join(live,"index.html"),old);fs.writeFileSync(path.join(live,"main-OLD12345.js"),"old");
+ fs.writeFileSync(path.join(stage,"index.html"),next);fs.writeFileSync(path.join(stage,"main-NEW12345.js"),"new");
+ const opts={live,stage,backup,previous:hash(old),candidate:hash(next)};
+ assert.equal(planRelease(opts).add.length,1);
+ assert.equal(applyRelease(opts).active,hash(next));
+ assert.equal(fs.readFileSync(path.join(live,"main-OLD12345.js"),"utf8"),"old");
+ assert.equal(rollbackRelease(opts).active,hash(old));
+ assert.equal(fs.readFileSync(path.join(live,"main-NEW12345.js"),"utf8"),"new");
+});
+test("rejects conflicting assets, symlinks and incorrect digest without activating",t=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),"cc-release-test-"));
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const live=path.join(root,"live"),stage=path.join(root,"stage"),backup=path.join(root,"old-index.html");
+ fs.mkdirSync(live);fs.mkdirSync(stage);fs.writeFileSync(path.join(live,"index.html"),"old");fs.writeFileSync(path.join(stage,"index.html"),"new");
+ const opts={live,stage,backup,previous:hash("old"),candidate:hash("new")};
+ fs.writeFileSync(path.join(live,"main-NEW12345.js"),"old");fs.writeFileSync(path.join(stage,"main-NEW12345.js"),"different");
+ assert.throws(()=>planRelease(opts),/collision/);
+ assert.equal(fs.readFileSync(path.join(live,"index.html"),"utf8"),"old");
+ assert.throws(()=>planRelease({...opts,previous:hash("wrong")}),/digest/);
+ fs.unlinkSync(path.join(stage,"main-NEW12345.js"));
+ fs.symlinkSync(path.join(live,"main-NEW12345.js"),path.join(stage,"main-NEW12345.js"));
+ assert.throws(()=>planRelease(opts),/symlink/);
+});
