@@ -3,6 +3,9 @@ import { RoomSessionService } from "../webrtc/room-session.service";
 import { RoomModerationService } from "../webrtc/room-moderation.service";
 import { PeerMeshService } from "../webrtc/peer-mesh.service";
 import { acceptedCodeCompassView, CodeCompassViewOperation, encodeCodeCompassView } from "../webrtc/codecompass-view-overlay";
+import { RuntimeConfigService } from "../core/runtime-config.service";
+import { OidcAuthService } from "../auth/oidc-auth.service";
+import { pairContext, samePair, pairPacket, PairContext } from "../webrtc/codecompass-pair-overlay";
 import { codecompassRoomLink } from "./codecompass-room-link";
 
 const canonical = "https://webrtc.ananta.de/codecompass/";
@@ -26,11 +29,20 @@ const timeoutMs = 5500;
       <a [href]="latest()!.url" target="_blank" rel="noopener noreferrer">Geteilte Ansicht einzeln öffnen</a>
     }
     <small role="status">{{ displayStatus() }}</small>
+    @if (session.mode()==="pair") {
+      <div class="cc-pair">
+        <b>Lokale Pair-Agenten</b>
+        <p>Beide Geräte öffnen ihr eigenes CodeCompass und erlauben die Zusammenarbeit ausdrücklich. Nur eine eingegebene öffentliche Aufgabe und eine bestätigte Antwort werden übertragen. Kein Server-Modell, keine gemeinsamen Schlüssel.</p>
+        @if (pairActive()) {<button type="button" (click)="stopPair()">Pair-Agenten trennen</button>}
+        @else {<button type="button" [disabled]="!pair()" (click)="startPair()">Pair-Agenten öffnen</button>}
+        <small aria-live="polite">{{ pairNote() }}</small>
+      </div>
+    }
   </details>`,
   styles:[`.cc-panel{margin:.5rem 0;padding:.6rem;border:1px solid currentColor;border-radius:.5rem;overflow-wrap:anywhere}
   summary{cursor:pointer;font-weight:600}.cc-actions{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
   .cc-actions a,.cc-actions button{min-height:38px;display:inline-flex;align-items:center}
-  small{display:block;margin-top:.4rem}`],
+  small{display:block;margin-top:.4rem}.cc-pair{border-top:1px solid currentColor;margin-top:.6rem;padding-top:.6rem}.cc-pair button{min-height:40px}`],
 })
 export class CodeCompassRoomPanelComponent implements OnDestroy {
   readonly roomTitle=input("");
@@ -55,6 +67,20 @@ export class CodeCompassRoomPanelComponent implements OnDestroy {
     if(this.canShare())return "Du bist Presenter bzw. Raum-Owner. Ansicht teilen ist möglich.";
     return "Du bist verbunden. Sobald der Presenter die Ansicht teilt, kannst du freiwillig folgen.";
   });
+  readonly pairActive=signal(false);
+  readonly pairNote=signal("Warte auf den verschlüsselten, authentifizierten Pair-Partner.");
+  readonly pair=computed(()=>{
+    const conf=this.config.value();
+    const own=this.session.peerId(), peers=this.mesh.peerChoices().map(p=>p.id);
+    return pairContext({requiredAuth:conf?.auth.mode==="required",requiredE2ee:conf?.mediaE2ee.mode==="required",
+      authenticated:this.auth.authenticated(),joined:this.session.joined(),mode:this.session.mode(),room:this.session.roomId(),
+      own,peers,members:this.moderation.participants().map(p=>p.peerId),
+      machine:this.mesh.machineReceive.isMachine(own)||peers.some(p=>this.mesh.machineReceive.isMachine(p)),
+      overlayReady:this.mesh.overlayReady(),membershipEpoch:this.mesh.membershipEpoch(),
+      moderationEpoch:this.moderation.membershipEpoch(),routeEpoch:this.mesh.routeEpoch()});
+  });
+  private pairLink?:{context:PairContext;popup:Window;controller:AbortController;expires:number;opened:number;
+    doc?:Document;attached?:boolean;beforeStop?:()=>void;receive?:(bytes:Uint8Array)=>void;lastDelivery:number;inflight:number};
   private popup:Window|null=null;
   private roomKey="";
   private epochKey="";
@@ -68,7 +94,8 @@ export class CodeCompassRoomPanelComponent implements OnDestroy {
   private followReady=false;
   private currentEpoch=0;
   private readonly timer:ReturnType<typeof setInterval>;
-  constructor(private readonly session:RoomSessionService,private readonly moderation:RoomModerationService,private readonly mesh:PeerMeshService){
+  constructor(readonly session:RoomSessionService,private readonly moderation:RoomModerationService,private readonly mesh:PeerMeshService,
+      private readonly config:RuntimeConfigService,private readonly auth:OidcAuthService){
     effect(()=>{
       const epoch=this.mesh.membershipEpoch(), p=this.presenter();
       const epochKey=this.session.joined() ? this.session.roomId()+":"+epoch : "";
@@ -93,7 +120,87 @@ export class CodeCompassRoomPanelComponent implements OnDestroy {
         if(this.following())this.applyFollow(op.url);
       }
     });
-    this.timer=setInterval(()=>this.tick(),1000);
+    effect(()=>{
+      const available=this.pair(),deliveries=this.mesh.overlayDeliveries();
+      const p=this.pairLink;
+      if(!p){this.pairNote.set(available?"Bereit. Öffne dein eigenes CodeCompass für dieses Pair.":"Warte auf den verschlüsselten, authentifizierten Pair-Partner.");return;}
+      if(!samePair(available,p.context)||!this.pairCurrent(p)){this.stopPair("Pair-Verbindung oder Freigabe erloschen.");return;}
+      for(const d of deliveries){
+        if(d.id<=p.lastDelivery)continue;
+        p.lastDelivery=d.id;
+        if(!p.receive||d.trafficClass!=="event"||d.originPeerId!==p.context.remotePeerId)continue;
+        const bytes=pairPacket(d.data,p.context,true);
+        if(bytes&&this.pairCurrent(p))try{p.receive(bytes);}catch{this.stopPair("Viewer-Verbindung wurde beendet.");return;}
+      }
+    });
+    this.timer=setInterval(()=>{this.tick();this.tickPair();},1000);
+  }
+  private pairCurrent(p:NonNullable<CodeCompassRoomPanelComponent["pairLink"]>):boolean{
+    if(this.pairLink!==p||p.controller.signal.aborted||Date.now()>=p.expires||
+      Number(this.auth.claims()?.["exp"]||0)*1000<=Date.now()||!samePair(this.pair(),p.context))return false;
+    try{
+      if(p.popup.closed)return false;
+      if(!p.doc)return Date.now()-p.opened<15000;
+      return p.popup.document===p.doc&&p.popup.location.origin===location.origin&&
+        ["/codecompass/","/codecompass/lean-3d.html"].includes(p.popup.location.pathname)&&!p.popup.location.search;
+    }catch{return false}
+  }
+  startPair():void{
+    const context=this.pair(),target=this.sameOriginUrl(canonical+"#analysis");
+    if(!context||!target||this.pairLink)return;
+    const popup=window.open("about:blank","_blank");
+    if(!popup){this.pairNote.set("Popup blockiert. Keine Freigabe.");return;}
+    // New tab gets no copied Meet credentials. Its own BFF/SSO may log it in.
+    try{
+      popup.opener=null;
+      for(const key of Object.keys(popup.sessionStorage))if(key.startsWith("webrtc.oidc."))popup.sessionStorage.removeItem(key);
+      popup.location.replace(target);
+    }catch{popup.close();this.pairNote.set("Viewer konnte nicht sicher geöffnet werden.");return;}
+    this.pairLink={context,popup,controller:new AbortController(),expires:Date.now()+10*60_000,opened:Date.now(),
+      lastDelivery:this.mesh.overlayDeliveries().at(-1)?.id??0,inflight:0};
+    this.pairActive.set(true);this.pairNote.set("Öffne CodeCompass. Beide Geräte müssen im Viewer die Zusammenarbeit erlauben.");
+  }
+  stopPair(reason="Pair-Agenten getrennt. Erneute Freigabe erforderlich."):void{
+    const p=this.pairLink;if(!p)return;
+    if(this.pairCurrent(p))try{p.beforeStop?.()}catch{}
+    this.pairLink=undefined;this.pairActive.set(false);p.receive=undefined;p.beforeStop=undefined;
+    p.controller.abort();this.pairNote.set(reason);
+  }
+  private tickPair():void{
+    const p=this.pairLink;
+    if(!p)return;
+    if(!this.pairCurrent(p)){this.stopPair("Pair-Verbindung oder Freigabe erloschen.");return;}
+    if(p.receive)return;
+    if(p.attached){this.stopPair("Viewer hat die Verbindung beendet.");return;}
+    if(Date.now()-p.opened>=15000){this.stopPair("CodeCompass konnte nicht verbunden werden.");return;}
+    try{
+      const doc=p.popup.document;
+      if(p.popup.location.origin!==location.origin||!["/codecompass/","/codecompass/lean-3d.html"].includes(p.popup.location.pathname)||
+        p.popup.location.search||!doc.querySelector("cc-chat"))return;
+      p.doc=doc;
+      const owner=this;
+      const detail={room:p.context.room,membership:{validation:"meet-overlay-membership-v1",
+        localPeerId:p.context.localPeerId,remotePeerId:p.context.remotePeerId,membershipEpoch:p.context.membershipEpoch,
+        routeEpoch:p.context.routeEpoch,expiresAtMs:p.expires},revoked:p.controller.signal,
+        authorized:()=>owner.pairCurrent(p),
+        onStopping:(cb:()=>void)=>{if(owner.pairCurrent(p)&&typeof cb==="function")p.beforeStop=cb;return()=>{if(p.beforeStop===cb)p.beforeStop=undefined}},
+        data:{get bufferedAmount(){return p.inflight*4096;},
+          sendOpaque:async(bytes:Uint8Array)=>{
+            const packet=pairPacket(bytes,p.context,false);
+            if(!packet||!owner.pairCurrent(p)||p.inflight>=2)return false;
+            p.inflight++;
+            try{return await owner.mesh.sendOverlayData(p.context.remotePeerId,packet,"event")&&owner.pairCurrent(p);}
+            catch{return false}finally{p.inflight--}
+          }},
+        receive:(cb:(bytes:Uint8Array)=>void)=>{
+          if(!owner.pairCurrent(p)||typeof cb!=="function")return()=>{};
+          p.attached=true;p.receive=cb;p.lastDelivery=owner.mesh.overlayDeliveries().at(-1)?.id??0;
+          return()=>{if(p.receive===cb){p.receive=undefined;queueMicrotask(()=>{if(owner.pairLink===p)owner.stopPair("Viewer hat die Verbindung beendet.");});}};
+        }};
+      const event=doc.createEvent("CustomEvent");event.initCustomEvent("codecompass-meet",false,false,detail);
+      p.popup.dispatchEvent(event);
+      if(p.receive)this.pairNote.set("Viewer verbunden. Freigabe und Aufgaben erfolgen ausschließlich dort.");
+    }catch{this.stopPair("Viewer nicht mehr erreichbar.");}
   }
   private sameOriginUrl(url:string):string|null {
     const valid=codecompassRoomLink(url);
@@ -180,5 +287,5 @@ export class CodeCompassRoomPanelComponent implements OnDestroy {
     if(bytes.byteLength>2048)return;
     for(const peer of this.mesh.peerChoices())if(!this.mesh.machineReceive.isMachine(peer.id))void this.mesh.sendOverlayData(peer.id,bytes,"event");
   }
-  ngOnDestroy():void{this.stopShare();this.stopFollow();clearInterval(this.timer);}
+  ngOnDestroy():void{this.stopPair();this.stopShare();this.stopFollow();clearInterval(this.timer);}
 }

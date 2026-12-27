@@ -89,16 +89,19 @@
     {
       "id": "roomlink",
       "title": "CodeCompass RoomLink über verifizierte Meet-Sitzung und Peer-Zustimmung",
-      "status": "todo",
+      "status": "partial",
       "priority": "P1",
       "risk": "high",
-      "progress_percent": 0,
+      "progress_percent": 85,
       "depends_on": [
         "presenter-follow"
       ],
       "acceptance_criteria": [
         "Nur ausdrücklich autorisiertes Teilnehmerpaar, verifizierter Raum und kurzlebige Berechtigung; keine privaten Fragen per Broadcast.",
         "Peer-lokale Agentenarbeit, keine automatische Paid-Route oder geteilten GPU-Speicher; echte Zwei-Browser-Abnahme."
+      ],
+      "evidence": [
+        "R1e/R17 implemented and live: real authenticated encrypted pair transport, both opt-in/stop, local Qwen3 0.6B answer 1+1=2 warm 56.023s on receiver and requester unloaded; integral quality failed. Same-machine Chromium/Firefox; independent-device inference remains open."
       ]
     },
     {
@@ -107,7 +110,7 @@
       "status": "partial",
       "priority": "P1",
       "risk": "medium",
-      "progress_percent": 90,
+      "progress_percent": 95,
       "depends_on": [
         "canonical-share",
         "presenter-follow",
@@ -119,7 +122,8 @@
       ],
       "evidence": [
         "Atomic static R1b live; 2 added and 62 retained, exact backup verified, no Meet backend or CodeCompass API restart. Six native failures reproduced on original 1757fb6; CLI warning test fixed 37/37. Public HTTPS root and API/Wiki verified; authenticated two-peer public test and RoomLink remain.",
-        "R1d public status and direct rejoin live: 3 targeted regression tests passed, public disconnected Pair Chromium/Firefox validated. No backend restart. RoomLink implementation/acceptance still open."
+        "R1d public status and direct rejoin live: 3 targeted regression tests passed, public disconnected Pair Chromium/Firefox validated. No backend restart. RoomLink implementation/acceptance still open.",
+        "R1e static live SHA 7f2736..., previous R1d exact index backup, no Meet backend restart. Web/Meet/API healthy; public Pair acceptance ongoing."
       ]
     }
   ],
@@ -132,9 +136,9 @@
   "tasks_status_summary": {
     "total": 4,
     "by_status": {
-      "todo": 1,
+      "todo": 0,
       "in_progress": 0,
-      "partial": 1,
+      "partial": 2,
       "blocked": 0,
       "done": 2
     },
@@ -165,6 +169,6 @@
     }
   },
   "summary_notes": [
-    "Locally verified share and presenter follow. Public Meet remains unchanged until block gate; peer-agent RoomLink not yet connected. No provider keys/PII or GPU."
+    "R1e and R17 live; isolated authenticated Pair, consent and local Qwen execution verified, mathematical accuracy limited. Independent-device acceptance remains open."
   ]
 }

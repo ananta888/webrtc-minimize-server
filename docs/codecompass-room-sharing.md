@@ -70,3 +70,35 @@ Reusable image webrtc-minimize-server:codecompass-room-status-r1d-20261227
 (dd0eaa57b590). Running Meet container unchanged; CodeCompass R15 silent SSO
 verified separately. The public room Ananta ai-snake remains unchanged.
 Peer-agent RoomLink is still a separate future task, not provided by Presenter-Follow.
+
+## R1e local Pair agents (2026-12-27)
+
+The existing Meet menu exposes a separate Pair-only action with required
+authentication, E2EE, exactly 2 humans, current room membership and route
+epochs. No new signaling/backend/service, no Hub-ticket impersonation.
+Each participant explicitly opens their own same-origin CodeCompass
+viewer (no copied Meet access token) and consents. Only bounded targeted
+public tasks and explicitly approved local Browser-Qwen answers traverse
+encrypted PeerMesh; no automatic inference, server/API-key fallback,
+chat-history transfer or capture. Stop/logout/leave/epoch and viewer
+navigation/expiry revoke the link. Viewer R17 checks both consent nonces,
+stale results, replay, actual acknowledged transport failure and metadata.
+Host and viewer distinguish reported timing from proof of correctness.
+
+Tests: 4 targeted frontend checks, 2 static upgrade/rollback, isolated
+real authenticated Chromium/Firefox Pair (opt-in/stop/leave/zero provider
+POST), existing presenter-follow isolated real browser test passed.
+A real Qwen3 0.6B CPU-WASM model loaded only on receiver and returned
+1+1 = 2 after 56.023 seconds warm; previous Integral tests produced
+wrong/incomplete answers. Same computer, not two physical devices.
+No paid model invocation. A separate independent-device acceptance
+remains; no claim of model-weight partition/distributed speedup.
+
+Atomic static R1e activation added 1 and retained 63 assets. Index SHA256
+7f2736e1bc531fe99d82f455c78fcb5b2a2b394a6f83a9304dbcc765e9941987;
+R1d exact backup 1c83439f3ab1166b7f262e16f377f76d1b2a13c72afee35d7418e6886af4b991
+(/app/.cc-stage-r1e2/old-index.html). Reusable image
+webrtc-minimize-server:codecompass-pair-r1e-20261227 (8f2f1648ac9a).
+Running Meet backend and Keycloak unchanged. CodeCompass R17 web SHA
+110c3275e61cabbe0e558523a8ff8fc6aaabc2adf29f23c74446b802d0e9e684,
+R15 API unchanged.
