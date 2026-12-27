@@ -92,7 +92,7 @@
       "status": "partial",
       "priority": "P1",
       "risk": "high",
-      "progress_percent": 85,
+      "progress_percent": 90,
       "depends_on": [
         "presenter-follow"
       ],
@@ -101,7 +101,8 @@
         "Peer-lokale Agentenarbeit, keine automatische Paid-Route oder geteilten GPU-Speicher; echte Zwei-Browser-Abnahme."
       ],
       "evidence": [
-        "R1e/R17 implemented and live: real authenticated encrypted pair transport, both opt-in/stop, local Qwen3 0.6B answer 1+1=2 warm 56.023s on receiver and requester unloaded; integral quality failed. Same-machine Chromium/Firefox; independent-device inference remains open."
+        "R1e/R17 implemented and live: real authenticated encrypted pair transport, both opt-in/stop, local Qwen3 0.6B answer 1+1=2 warm 56.023s on receiver and requester unloaded; integral quality failed. Same-machine Chromium/Firefox; independent-device inference remains open.",
+        "Public real authenticated Chromium/Firefox same Framework receiver-only Qwen3 0.6B correct 1+1=2 warm 63.520s, encrypted answer, both opt-in/revoke/host stop/leave, zero provider POST/errors. Synthetic accounts removed. Independent device test open."
       ]
     },
     {
@@ -110,7 +111,7 @@
       "status": "partial",
       "priority": "P1",
       "risk": "medium",
-      "progress_percent": 95,
+      "progress_percent": 98,
       "depends_on": [
         "canonical-share",
         "presenter-follow",
@@ -123,7 +124,8 @@
       "evidence": [
         "Atomic static R1b live; 2 added and 62 retained, exact backup verified, no Meet backend or CodeCompass API restart. Six native failures reproduced on original 1757fb6; CLI warning test fixed 37/37. Public HTTPS root and API/Wiki verified; authenticated two-peer public test and RoomLink remain.",
         "R1d public status and direct rejoin live: 3 targeted regression tests passed, public disconnected Pair Chromium/Firefox validated. No backend restart. RoomLink implementation/acceptance still open.",
-        "R1e static live SHA 7f2736..., previous R1d exact index backup, no Meet backend restart. Web/Meet/API healthy; public Pair acceptance ongoing."
+        "R1e static live SHA 7f2736..., previous R1d exact index backup, no Meet backend restart. Web/Meet/API healthy; public Pair acceptance ongoing.",
+        "R17b CSP correction and live public browser local model acceptance complete, exact HTML and R1e index unchanged. Two synthetic users deleted."
       ]
     }
   ],
@@ -169,6 +171,6 @@
     }
   },
   "summary_notes": [
-    "R1e and R17 live; isolated authenticated Pair, consent and local Qwen execution verified, mathematical accuracy limited. Independent-device acceptance remains open."
+    "R1e/R17b live; actual public authenticated Pair, consent, local Qwen execution and revocation verified. Math accuracy limited; independent-device acceptance open."
   ]
 }

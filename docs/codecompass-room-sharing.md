@@ -102,3 +102,12 @@ webrtc-minimize-server:codecompass-pair-r1e-20261227 (8f2f1648ac9a).
 Running Meet backend and Keycloak unchanged. CodeCompass R17 web SHA
 110c3275e61cabbe0e558523a8ff8fc6aaabc2adf29f23c74446b802d0e9e684,
 R15 API unchanged.
+
+Public complete R17b/R1e acceptance: authenticated Chromium and Firefox in
+an ephemeral private Pair, independent contexts on the same Framework,
+actual receiver-only local Qwen3 .6B loaded under corrected viewer CSP.
+Correct 1+1=2 warm 63.520 s returned via encrypted PeerMesh after explicit
+approval. Both opt-in, revoke, host stop, room leave, zero provider POST
+and zero page errors passed. Two synthetic Keycloak identities removed.
+R17b web-only CSP blob fix a08f4b122a94, unchanged public HTML SHA.
+Independent computers still require acceptance.
