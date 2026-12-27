@@ -44,10 +44,10 @@
     {
       "id": "canonical-share",
       "title": "Explizite CodeCompass-Instanzfreigabe über vorhandenen Raumchat",
-      "status": "in_progress",
+      "status": "done",
       "priority": "P1",
       "risk": "low",
-      "progress_percent": 90,
+      "progress_percent": 100,
       "acceptance_criteria": [
         "Nur HTTPS auf webrtc.ananta.de/codecompass/ oder lean-3d.html; ausschließlich bekannte public view fragments, keine Query, Credentials oder privaten Inhalte.",
         "Lokaler Benutzer sendet per Klick; Empfänger öffnet explizit, ohne automatische Navigation.",
@@ -57,16 +57,17 @@
         "npm run todos:validate: 54 tracks accepted",
         "4 focused frontend tests pass",
         "Angular production build passes",
-        "Node 22.24.0 actual isolated 2-peer browser chat: link delivered, foreign/query invalid link remains text, no navigation/capture."
+        "Node 22.24.0 actual isolated 2-peer browser chat: link delivered, foreign/query invalid link remains text, no navigation/capture.",
+        "R1b exact public static index and hashed asset deployed 2026-12-27; isolated actual 2-peer browser acceptance passed. Public authenticated two-peer verification remains separate."
       ]
     },
     {
       "id": "presenter-follow",
       "title": "Optionaler Follow-Presenter-Modus über bestehenden verschlüsselten Peer-Overlay",
-      "status": "in_progress",
+      "status": "done",
       "priority": "P1",
       "risk": "medium",
-      "progress_percent": 90,
+      "progress_percent": 100,
       "depends_on": [
         "canonical-share"
       ],
@@ -79,7 +80,8 @@
         "Strict room, origin peer, current moderation/membership epoch, monotonic replay rejection.",
         "Actual Chromium two-room-peer encrypted overlay with full R11 HTML: selected DepthBounds lemma visible in follower, explicit stop and leave stop, no auto-open or capture.",
         "Production image sources frontend/src and src exactly match current base (1757fb6 vs 307e982); derived image built and staged, not activated.",
-        "check:prepare passed; full Node suite running, initial Firefox lack and Node SQLite warning require rerun."
+        "check:prepare passed; full Node suite running, initial Firefox lack and Node SQLite warning require rerun.",
+        "R1b exact public static index and hashed asset deployed 2026-12-27; isolated actual 2-peer browser acceptance passed. Public authenticated two-peer verification remains separate."
       ]
     },
     {
@@ -100,10 +102,10 @@
     {
       "id": "release",
       "title": "Isolierte Browserabnahme und bestehendes Meet-Deployment mit Rollback",
-      "status": "todo",
+      "status": "partial",
       "priority": "P1",
       "risk": "medium",
-      "progress_percent": 0,
+      "progress_percent": 75,
       "depends_on": [
         "canonical-share",
         "presenter-follow",
@@ -112,6 +114,9 @@
       "acceptance_criteria": [
         "Repo-Gates und isolierte Zwei-Teilnehmer-Abnahme bestanden; keine laufende öffentliche Sitzung beeinträchtigen.",
         "Rückrollpfad und Quellstand dokumentiert; bestehende CodeCompass-API, Keycloak, WebRTC-Funktion verifiziert."
+      ],
+      "evidence": [
+        "Atomic static R1b live; 2 added and 62 retained, exact backup verified, no Meet backend or CodeCompass API restart. Six native failures reproduced on original 1757fb6; CLI warning test fixed 37/37. Public HTTPS root and API/Wiki verified; authenticated two-peer public test and RoomLink remain."
       ]
     }
   ],
@@ -124,13 +129,13 @@
   "tasks_status_summary": {
     "total": 4,
     "by_status": {
-      "todo": 2,
-      "in_progress": 2,
-      "partial": 0,
+      "todo": 1,
+      "in_progress": 0,
+      "partial": 1,
       "blocked": 0,
-      "done": 0
+      "done": 2
     },
-    "progress_percent_done": 0,
+    "progress_percent_done": 50,
     "by_priority": {
       "P0": 0,
       "P1": 4,
@@ -145,8 +150,8 @@
     },
     "critical_path": {
       "total": 4,
-      "done": 0,
-      "remaining": 4
+      "done": 2,
+      "remaining": 2
     },
     "milestones": {
       "total": 1,

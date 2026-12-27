@@ -1,4 +1,4 @@
-# CodeCompass room sharing and follow (candidate R1)
+# CodeCompass room sharing and follow (R1b)
 
 In an existing Meet room, any human participant can paste the canonical
 CodeCompass public link into chat. Only the exact HTTPS viewer path and
@@ -38,3 +38,9 @@ retain the existing bytes. Preserve the old index in an exact backup.
 Rollback atomically restores that index; old chunks remain intact.
 Use the derived image for future recreation through the existing deployment
 path. Do not remove old assets while clients may reference them.
+
+## Live deployment 2026-12-27
+
+The full Node suite run had 7 failures: one isolated CLI child warning (fixed, 37/37), six native source authority/consent timeouts. All six reproduced against the exact previously deployed revision 1757fb6 and old public frontend in isolated tests, including native source director, two-source audio and handoff/chaos. These are pre-existing, not a clean global gate. CodeCompass link/follow two-peer Chromium and Firefox tests passed; the changes do not touch native source authority or server code.
+
+The staged release was applied atomically without restarting Meet. Added 2 content-addressed assets, retained 62; live index SHA256 60c8a16ba8bb3bcc2e901c07b81d009f93f43f8460e7e48595efddf103cf8646, old exact backup SHA256 7004639296d454a4eb6e663b6cd9f9ba7f77b95a814c53bb7f41efb0d0be4570. Public HTTPS returned the new index and main-ABR5GOCQ.js; CodeCompass API and 19,287-article Wiki remained available. Meet and CodeCompass API containers unchanged. The derived image is the reproducible recreation target. Authenticated two-person public-room acceptance and peer-agent RoomLink remain open; do not claim those validated.
