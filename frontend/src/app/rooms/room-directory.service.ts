@@ -18,6 +18,7 @@ export interface RoomSummary {
 interface DirectoryResponse {
   readonly publicRooms: readonly unknown[];
   readonly ownRooms: readonly unknown[];
+  readonly invitedRooms?: readonly unknown[];
 }
 
 interface CreatedRoomResponse {
@@ -51,33 +52,49 @@ function parseRoomSummary(value: unknown): RoomSummary {
   return room as RoomSummary;
 }
 
+export interface ManagedMember {
+  readonly memberId: string;
+  readonly displayName: string;
+  readonly status: "invited" | "visitor" | "banned";
+  readonly active: boolean;
+}
+export interface PendingInvite { readonly inviteId: string; readonly expiresAt: number; }
+export interface RoomManagement { readonly members: readonly ManagedMember[]; readonly invites: readonly PendingInvite[]; }
+
 @Injectable({ providedIn: "root" })
 export class RoomDirectoryService {
   readonly publicRooms = signal<readonly RoomSummary[]>([]);
   readonly ownRooms = signal<readonly RoomSummary[]>([]);
+  readonly invitedRooms = signal<readonly RoomSummary[]>([]);
+  private loadSequence = 0;
   readonly busy = signal(false);
   readonly error = signal("");
 
   constructor(private readonly auth: OidcAuthService) {}
 
   async load(): Promise<void> {
+    const sequence = ++this.loadSequence;
     this.busy.set(true);
     this.error.set("");
     try {
       const response = await fetch("/api/rooms", { headers: this.auth.authorizationHeader() });
       const body = await response.json() as DirectoryResponse & { error?: string };
       if (!response.ok) throw new Error(body.error || "room_directory_failed");
-      if (!Array.isArray(body.publicRooms) || !Array.isArray(body.ownRooms)) {
+      if (sequence !== this.loadSequence) return;
+      if (!Array.isArray(body.publicRooms) || !Array.isArray(body.ownRooms) || (body.invitedRooms !== undefined && !Array.isArray(body.invitedRooms))) {
         throw new Error("room_directory_invalid");
       }
       this.publicRooms.set(body.publicRooms.map(parseRoomSummary));
       this.ownRooms.set(body.ownRooms.map(parseRoomSummary));
+      this.invitedRooms.set((body.invitedRooms || []).map(parseRoomSummary));
     } catch (error) {
+      if (sequence !== this.loadSequence) return;
       this.publicRooms.set([]);
       this.ownRooms.set([]);
+      this.invitedRooms.set([]);
       this.error.set(error instanceof Error ? error.message : "room_directory_failed");
     } finally {
-      this.busy.set(false);
+      if (sequence === this.loadSequence) this.busy.set(false);
     }
   }
 
@@ -99,7 +116,26 @@ export class RoomDirectoryService {
   }
 
   clearOwnRooms(): void {
+    this.loadSequence++;
     this.ownRooms.set([]);
+    this.invitedRooms.set([]);
+    this.busy.set(false);
+  }
+
+  async management(roomId: string): Promise<RoomManagement> {
+    return this.request<RoomManagement>("/api/rooms/" + encodeURIComponent(roomId) + "/members", { method: "GET" });
+  }
+  async invite(roomId: string): Promise<{ inviteUrl: string; expiresAt: number; inviteId: string }> {
+    return this.request("/api/rooms/" + encodeURIComponent(roomId) + "/invite", { method: "POST", body: "{}" });
+  }
+  async revokeInvite(roomId: string, inviteId: string): Promise<void> {
+    await this.request("/api/rooms/" + encodeURIComponent(roomId) + "/invite", { method: "POST", body: JSON.stringify({ revokeId: inviteId }) });
+  }
+  async claim(roomId: string, token: string): Promise<void> {
+    await this.request("/api/rooms/" + encodeURIComponent(roomId) + "/claim", { method: "POST", body: JSON.stringify({ token }) });
+  }
+  async moderate(roomId: string, memberId: string, action: "kick" | "ban" | "unban"): Promise<RoomManagement> {
+    return this.request("/api/rooms/" + encodeURIComponent(roomId) + "/members", { method: "POST", body: JSON.stringify({ memberId, action }) });
   }
 
   private async request<T>(url: string, options: RequestInit): Promise<T> {

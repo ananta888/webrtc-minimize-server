@@ -1511,11 +1511,66 @@ function createHttpHandler(config, registry, services) {
         const input = await readJsonBody(request);
         assertAllowedKeys(input, ROOM_UPDATE_FIELDS);
         directory.update(roomMatch[1], principalFor(identity), input);
+        if (input.visibility === "private") for (const candidate of registry.members(roomMatch[1])) {
+          try {
+            directory.authorizeJoin(roomMatch[1], candidate.authenticated ? candidate.principal : "", { mode: candidate.mode, machine: candidate.machine });
+          } catch {
+            safeSend(candidate.socket, { type: "error", code: "room_invitation_required" });
+            candidate.socket.close(1008, "room_invitation_required");
+            const timer = setTimeout(() => candidate.socket.terminate(), 500); timer.unref?.();
+          }
+        }
         const room = directory.list({
           principal: principalFor(identity),
           participantCount: (roomId) => registry.members(roomId).length,
         }).ownRooms.find((entry) => entry.roomId === roomMatch[1]);
         sendJson(response, 200, { room }, securityHeaders(config));
+        return;
+      }
+      const roomAccessMatch = url.pathname.match(/^\/api\/rooms\/(room-[a-f0-9]{18})\/(members|invite|claim)$/);
+      if (roomAccessMatch && ["GET", "POST"].includes(request.method)) {
+        if (!requestOriginAllowed(request, config)) throw new ProtocolError("origin_denied");
+        const identity = await authenticateRequest(request, config, oidcVerifier);
+        if (!identity) throw new AuthenticationError("authentication_required");
+        const principal = principalFor(identity);
+        const [, roomId, resource] = roomAccessMatch;
+        const peers = registry.members(roomId);
+        if (resource === "members" && request.method === "GET") {
+          sendJson(response, 200, { members: directory.membersForOwner(roomId, principal, peers), invites: directory.pendingInvites(roomId, principal) }, securityHeaders(config));
+          return;
+        }
+        if (request.method !== "POST") throw new RoomDirectoryError("method_not_allowed", 405);
+        const input = await readJsonBody(request, 1024);
+        if (resource === "invite") {
+          assertAllowedKeys(input, new Set(["revokeId"]));
+          if (input.revokeId !== undefined) {
+            directory.revokeInvite(roomId, principal, input.revokeId);
+            sendJson(response, 200, { revoked: true }, securityHeaders(config));
+            return;
+          }
+          const { token, expiresAt, inviteId } = directory.invite(roomId, principal);
+          // Fragment is not transmitted in the browser's HTTP URL or referrer.
+          const inviteUrl = requestOrigin(request, config) + "/?room=" + encodeURIComponent(roomId)
+            + "&mode=room#roomInvite=" + encodeURIComponent(token);
+          sendJson(response, 201, { inviteUrl, expiresAt, inviteId }, securityHeaders(config));
+          return;
+        }
+        if (resource === "claim") {
+          assertAllowedKeys(input, new Set(["token"]));
+          directory.claim(roomId, principal, normalizeDisplayName(identity.displayName), input.token);
+          sendJson(response, 200, { claimed: true }, securityHeaders(config));
+          return;
+        }
+        assertAllowedKeys(input, new Set(["memberId", "action"]));
+        if (typeof input.memberId !== "string" || !/^[a-f0-9]{64}$/.test(input.memberId)) throw new ProtocolError("invalid_room_member");
+        const target = directory.moderate(roomId, principal, input.memberId, input.action, peers);
+        if (input.action !== "unban") for (const candidate of peers) {
+          if (candidate.principal !== target) continue;
+          safeSend(candidate.socket, { type: "error", code: input.action === "ban" ? "room_banned" : "removed_by_owner" });
+          candidate.socket.close(1008, input.action === "ban" ? "room_banned" : "removed_by_owner");
+          const terminate = setTimeout(() => candidate.socket.terminate(), 500); terminate.unref?.();
+        }
+        sendJson(response, 200, { members: directory.membersForOwner(roomId, principal, registry.members(roomId)), invites: directory.pendingInvites(roomId, principal) }, securityHeaders(config));
         return;
       }
       if (request.method === "POST" && ["/api/machine/sessions/authorization", "/api/machine/sessions/observation",
@@ -1581,6 +1636,11 @@ function createHttpHandler(config, registry, services) {
             roomId, principal, deviceFingerprint: device.fingerprint,
           })) throw new ProtocolError("breakout_assignment_required");
         }
+        if (config.roomDirectoryDb && config.authMode === "required" && url.pathname === "/api/sessions"
+          && /^room-[a-f0-9]{18}$/.test(roomId) && !directory.registered(roomId) && !registry.reservedBreakout(roomId)) {
+          throw new RoomDirectoryError("room_invitation_required", 403);
+        }
+        directory.authorizeJoin(roomId, identity ? principal : "", { mode, machine: url.pathname === "/api/machine/sessions" });
         const authorizedName = identity ? normalizeDisplayName(identity.displayName) : requestedName;
         const workspace = workspaceStore?.admit(
           roomId,
@@ -2018,6 +2078,12 @@ function configureSignaling(
     });
     let joined;
     try {
+      if (config.roomDirectoryDb && config.authMode === "required" && !identity.machineSessionId
+        && /^room-[a-f0-9]{18}$/.test(identity.roomId) && !directory.registered(identity.roomId) && !registry.reservedBreakout(identity.roomId)) {
+        throw new RoomDirectoryError("room_invitation_required", 403);
+      }
+      directory.authorizeJoin(identity.roomId, identity.authenticated ? identity.principal : "",
+        { mode: identity.mode, machine: Boolean(identity.machineSessionId) });
       joined = registry.join(identity.roomId, socket, identity.name, Date.now(), {
         mode: identity.mode,
         principal: identity.principal,
@@ -2032,7 +2098,7 @@ function configureSignaling(
         } : {}),
       });
     } catch (error) {
-      const code = error instanceof RoomFullError || error instanceof RoomAdmissionError
+      const code = error instanceof RoomFullError || error instanceof RoomAdmissionError || error instanceof RoomDirectoryError
         ? error.code
         : "join_failed";
       meetObservability?.join("denied");
@@ -2119,6 +2185,12 @@ function configureSignaling(
     socket.on("pong", () => { socket.isAlive = true; });
     socket.on("message", (raw, isBinary) => {
       try {
+        if (left || socket.readyState !== WebSocket.OPEN) return;
+        try {
+          directory.authorizeJoin(peer.roomId, peer.authenticated ? peer.principal : "", { mode: peer.mode, machine: peer.machine });
+        } catch (error) {
+          leave(); socket.close(1008, error.code || "room_invitation_required"); return;
+        }
         if (isBinary) throw new ProtocolError("binary_signaling_unsupported");
         if (!registry.allowMessage(peer, Date.now(), { limit: config.signalRateLimit })) {
           meetObservability?.message("rate_limited");

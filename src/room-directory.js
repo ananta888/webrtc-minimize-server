@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import crypto from "node:crypto";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
@@ -6,7 +7,12 @@ const ROOM_VISIBILITIES = new Set(["private", "public"]);
 const MAX_ROOM_TITLE_LENGTH = 80;
 const ROOM_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 const MAX_OWNER_PRINCIPAL_LENGTH = 512;
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
+const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const INVITE_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+const MAX_ROOM_ACL = 1_000;
+const MAX_INVITES = 50;
+const digest = value => crypto.createHash("sha256").update(value).digest("hex");
 const PINNED_ROOM_ID_PATTERN = /^room-[a-f0-9]{18}$/;
 const MAX_PINNED_ROOMS = 16;
 const PINNED_ROOM_FIELDS = new Set(["roomId", "title", "visibility", "ownerPrincipal"]);
@@ -90,7 +96,7 @@ class RoomDirectoryStore {
   constructor(filename) {
     if (filename !== ":memory:") fs.mkdirSync(path.dirname(path.resolve(filename)), { recursive: true });
     this.#database = new DatabaseSync(filename);
-    this.#database.exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;");
+    this.#database.exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;");
     const version = this.#database.prepare("PRAGMA user_version").get().user_version;
     if (version > SCHEMA_VERSION) throw new Error("room_directory_schema_unsupported");
     this.#database.exec(`
@@ -101,6 +107,18 @@ class RoomDirectoryStore {
         owner_principal TEXT NOT NULL,
         created_at INTEGER NOT NULL,
         updated_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS room_acl (
+        room_id TEXT NOT NULL REFERENCES room_directory(room_id) ON DELETE CASCADE,
+        principal TEXT NOT NULL,
+        display_name TEXT NOT NULL,
+        status TEXT NOT NULL CHECK(status IN ('invited','banned')),
+        PRIMARY KEY(room_id, principal)
+      );
+      CREATE TABLE IF NOT EXISTS room_invites (
+        digest TEXT PRIMARY KEY,
+        room_id TEXT NOT NULL REFERENCES room_directory(room_id) ON DELETE CASCADE,
+        expires_at INTEGER NOT NULL
       );
       PRAGMA user_version = ${SCHEMA_VERSION};
     `);
@@ -124,6 +142,54 @@ class RoomDirectoryStore {
   remove(roomIds) {
     const statement = this.#database.prepare("DELETE FROM room_directory WHERE room_id = ?");
     for (const roomId of roomIds) statement.run(roomId);
+  }
+
+  acl(roomId) {
+    return this.#database.prepare("SELECT principal, display_name AS displayName, status FROM room_acl WHERE room_id=?").all(roomId);
+  }
+  access(roomId, principal) {
+    return this.#database.prepare("SELECT status FROM room_acl WHERE room_id=? AND principal=?").get(roomId, principal)?.status || "";
+  }
+  saveAccess(roomId, principal, displayName, status) {
+    if (!this.access(roomId, principal) && this.acl(roomId).length >= MAX_ROOM_ACL) {
+      throw new RoomDirectoryError("room_access_limit", 429);
+    }
+    this.#database.prepare(`
+      INSERT INTO room_acl(room_id, principal, display_name, status) VALUES (?, ?, ?, ?)
+      ON CONFLICT(room_id, principal) DO UPDATE SET display_name=excluded.display_name,status=excluded.status
+    `).run(roomId, principal, displayName, status);
+  }
+  removeAccess(roomId, principal) {
+    this.#database.prepare("DELETE FROM room_acl WHERE room_id=? AND principal=?").run(roomId, principal);
+  }
+  issueInvite(roomId, now) {
+    this.#database.prepare("DELETE FROM room_invites WHERE expires_at<=?").run(now);
+    const count = this.#database.prepare("SELECT count(*) AS n FROM room_invites WHERE room_id=?").get(roomId).n;
+    if (count >= MAX_INVITES) throw new RoomDirectoryError("room_invite_limit", 429);
+    const token = crypto.randomBytes(32).toString("base64url");
+    const expiresAt = now + INVITE_TTL_MS;
+    this.#database.prepare("INSERT INTO room_invites VALUES (?, ?, ?)").run(digest(token), roomId, expiresAt);
+    return { token, expiresAt, inviteId: digest(token) };
+  }
+  invites(roomId, now) {
+    return this.#database.prepare("SELECT digest AS inviteId, expires_at AS expiresAt FROM room_invites WHERE room_id=? AND expires_at>? ORDER BY expires_at").all(roomId, now);
+  }
+  revokeInvite(roomId, inviteId) {
+    const result = this.#database.prepare("DELETE FROM room_invites WHERE room_id=? AND digest=?").run(roomId, inviteId);
+    if (!result.changes) throw new RoomDirectoryError("room_invite_invalid", 404);
+  }
+  claimInvite(roomId, token, principal, displayName, now) {
+    this.#database.exec("BEGIN IMMEDIATE");
+    try {
+      const row = this.#database.prepare("SELECT expires_at FROM room_invites WHERE digest=? AND room_id=?").get(digest(token), roomId);
+      if (!row || row.expires_at <= now) throw new RoomDirectoryError("room_invite_invalid", 403);
+      this.saveAccess(roomId, principal, displayName, "invited");
+      this.#database.prepare("DELETE FROM room_invites WHERE digest=?").run(digest(token));
+      this.#database.exec("COMMIT");
+    } catch (error) {
+      this.#database.exec("ROLLBACK");
+      throw error;
+    }
   }
 
   close() {
@@ -161,6 +227,7 @@ export class RoomDirectory {
   #maxEntriesPerOwner;
   #pinned = new Set();
   #store = null;
+  #durable = false;
 
   constructor({
     idleTtlMs = 3_600_000,
@@ -183,10 +250,9 @@ export class RoomDirectory {
     this.#maxParticipants = maxParticipants;
     this.#maxEntriesPerOwner = maxEntriesPerOwner;
     const pins = normalizePinnedRooms(pinned);
-    if (filename) {
-      this.#store = new RoomDirectoryStore(filename);
-      this.#restore(now);
-    }
+    this.#durable = Boolean(filename && filename !== ":memory:");
+    this.#store = new RoomDirectoryStore(filename || ":memory:");
+    if (filename) this.#restore(now);
     for (const pin of pins) this.#pin(pin, now);
   }
 
@@ -251,8 +317,7 @@ export class RoomDirectory {
 
   update(roomId, ownerPrincipal, changes, now = Date.now()) {
     const entry = this.#entries.get(roomId);
-    if (!entry) throw new RoomDirectoryError("room_not_found", 404);
-    if (!ownerPrincipal || entry.ownerPrincipal !== ownerPrincipal) {
+    if (!entry || !ownerPrincipal || entry.ownerPrincipal !== ownerPrincipal) {
       throw new RoomDirectoryError("room_owner_required", 403);
     }
     if (!changes || (changes.title === undefined && changes.visibility === undefined)) {
@@ -268,6 +333,84 @@ export class RoomDirectory {
     return this.#summary(entry, ownerPrincipal, () => 0);
   }
 
+  #owned(roomId, principal) {
+    const entry = this.#entries.get(roomId);
+    // Keep an unknown/private room and its metadata indistinguishable externally.
+    if (!entry || !principal || entry.ownerPrincipal !== principal) throw new RoomDirectoryError("room_owner_required", 403);
+    return entry;
+  }
+
+  registered(roomId) { return this.#entries.has(roomId); }
+
+  authorizeJoin(roomId, principal, { machine = false, mode = "room" } = {}) {
+    const entry = this.#entries.get(roomId);
+    if (!entry) return;
+    if (mode !== "room") throw new RoomDirectoryError("room_mode_mismatch", 403);
+    if (principal && this.#store.access(roomId, principal) === "banned") throw new RoomDirectoryError("room_banned", 403);
+    if (machine) return; // independent scoped, verified machine admission is enforced by the caller
+    if (entry.visibility === "public" || (principal && (entry.ownerPrincipal === principal || this.#store.access(roomId, principal) === "invited"))) return;
+    throw new RoomDirectoryError("room_invitation_required", 403);
+  }
+
+  invite(roomId, owner, now = Date.now()) {
+    this.#owned(roomId, owner);
+    return this.#store.issueInvite(roomId, now);
+  }
+
+  pendingInvites(roomId, owner, now = Date.now()) {
+    this.#owned(roomId, owner);
+    return this.#store.invites(roomId, now);
+  }
+  revokeInvite(roomId, owner, inviteId) {
+    this.#owned(roomId, owner);
+    if (typeof inviteId !== "string" || !/^[a-f0-9]{64}$/.test(inviteId)) throw new RoomDirectoryError("room_invite_invalid");
+    this.#store.revokeInvite(roomId, inviteId);
+  }
+  claim(roomId, principal, displayName, token, now = Date.now()) {
+    if (!principal || principal.length > MAX_OWNER_PRINCIPAL_LENGTH || !this.#entries.has(roomId)
+      || typeof token !== "string" || !INVITE_PATTERN.test(token)) throw new RoomDirectoryError("room_invite_invalid", 403);
+    if (this.#store.access(roomId, principal) === "banned") throw new RoomDirectoryError("room_banned", 403);
+    if (this.ownerPrincipal(roomId) === principal) throw new RoomDirectoryError("room_invite_invalid", 403);
+    this.#store.claimInvite(roomId, token, principal, normalizeRoomTitle(displayName, "Teilnehmer"), now);
+  }
+
+  #memberId(roomId, principal) { return digest(JSON.stringify([roomId, principal])); }
+
+  #adminMembers(roomId, owner, peers) {
+    this.#owned(roomId, owner);
+    const entries = new Map(this.#store.acl(roomId).map(row => [row.principal, { ...row, active: false }]));
+    for (const peer of peers) {
+      if (!peer.authenticated || !peer.principal || peer.machine || peer.principal === owner) continue;
+      const previous = entries.get(peer.principal);
+      entries.set(peer.principal, { principal: peer.principal, displayName: peer.name,
+        status: previous?.status || "visitor", active: true });
+    }
+    return [...entries.values()].filter(row => row.principal !== owner);
+  }
+
+  membersForOwner(roomId, owner, peers = []) {
+    return this.#adminMembers(roomId, owner, peers).map(row => ({
+      memberId: this.#memberId(roomId, row.principal), displayName: row.displayName, status: row.status, active: row.active,
+    }));
+  }
+
+  moderate(roomId, owner, memberId, action, peers = []) {
+    if (!new Set(["kick", "ban", "unban"]).has(action)) throw new RoomDirectoryError("invalid_room_member_action");
+    const target = this.#adminMembers(roomId, owner, peers).find(row => this.#memberId(roomId, row.principal) === memberId);
+    if (!target) throw new RoomDirectoryError("room_member_not_found", 404);
+    if (action === "unban") {
+      if (target.status !== "banned") throw new RoomDirectoryError("room_member_not_banned", 409);
+      this.#store.removeAccess(roomId, target.principal);
+    } else if (action === "ban") {
+      this.#store.saveAccess(roomId, target.principal, normalizeRoomTitle(target.displayName, "Teilnehmer"), "banned");
+    } else if (target.status === "banned") {
+      throw new RoomDirectoryError("room_member_already_banned", 409);
+    } else {
+      this.#store.removeAccess(roomId, target.principal);
+    }
+    return target.principal;
+  }
+
   ownerPrincipal(roomId) {
     return this.#entries.get(roomId)?.ownerPrincipal || "";
   }
@@ -280,6 +423,8 @@ export class RoomDirectory {
       publicRooms: entries
         .filter((entry) => entry.visibility === "public")
         .map((entry) => this.#summary(entry, principal, participantCount)),
+      invitedRooms: principal ? entries.filter(entry => entry.ownerPrincipal !== principal && this.#store.access(entry.roomId, principal) === "invited")
+        .map(entry => this.#summary(entry, principal, participantCount)) : [],
       ownRooms: principal
         ? entries
           .filter((entry) => entry.ownerPrincipal === principal)
@@ -297,6 +442,7 @@ export class RoomDirectory {
   }
 
   prune(now = Date.now(), isActive = () => false) {
+    if (this.#durable) return 0; // registered rooms survive idle periods; only volatile rooms expire
     const removed = [];
     for (const [roomId, entry] of this.#entries) {
       if (this.#pinned.has(roomId)) continue;

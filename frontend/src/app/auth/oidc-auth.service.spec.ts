@@ -106,8 +106,8 @@ describe("OIDC authorization entry", () => {
     );
 
     expect(template).toContain('id="login"');
-    expect(template).toContain('(click)="auth.login()"');
+    expect(template).toContain('(click)="auth.login(roomLoginDestination())"');
     expect(template).toContain('id="register"');
-    expect(template).toContain('(click)="auth.register()"');
+    expect(template).toContain('(click)="auth.register(roomLoginDestination())"');
   });
 });

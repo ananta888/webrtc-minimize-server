@@ -2398,3 +2398,65 @@ for (const variant of ["normal", "reject", "handoff", "handoff-http-abort", "sou
   browser.socket.close();
   agent.socket.close();
 });
+
+test("managed room invitation and moderation enforce HTTP tickets and actual WebSocket race", async t => {
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),"managed-room-test-"));
+  const verifier={async verify(token) {
+    if (!["a","b","c"].includes(token)) throw new AuthenticationError("invalid_access_token");
+    return {issuer:"https://identity.test/realms/ananta", subject:token, displayName:token.toUpperCase()};
+  }};
+  const config={authMode:"required",oidcIssuer:"https://identity.test/realms/ananta",oidcJwksUrl:"https://identity.test/certs",oidcAudience:"webrtc-room-server",roomDirectoryDb:path.join(root,"rooms.sqlite"),roomIdleTtlMs:1000};
+  let app=await startTestServer(config,{oidcVerifier:verifier});
+  t.after(async()=>{await app.close();fs.rmSync(root,{recursive:true,force:true})});
+  const api=(method,resource,token,body)=>fetch(app.httpUrl+resource,{
+    method,headers:{origin:app.httpUrl,...(token?{authorization:"Bearer "+token}:{}),...(body===undefined?{}:{"content-type":"application/json"})},
+    ...(body===undefined?{}:{body:JSON.stringify(body)})
+  });
+  const create=async visibility => {
+    const r=await api("POST","/api/rooms","a",{mode:"room",title:"Synthetic "+visibility,visibility});
+    assert.equal(r.status,201);return (await r.json()).roomId;
+  };
+  const privateRoom=await create("private"),publicRoom=await create("public");
+  const pathFor=(room,resource)=>"/api/rooms/"+room+"/"+resource;
+  const auth=(room,token)=>authorize(app,room,"Synthetic",{authorization:"Bearer "+token});
+  assert.equal((await auth(privateRoom,"b")).response.status,403);
+  assert.equal((await auth("room-000000000000000001","b")).response.status,403);
+  assert.equal((await api("GET",pathFor(privateRoom,"members"),"b")).status,403);
+  assert.equal((await api("POST",pathFor(privateRoom,"invite"),"b",{})).status,403);
+  const inviteRes=await api("POST",pathFor(privateRoom,"invite"),"a",{});
+  assert.equal(inviteRes.status,201);
+  const invite=await inviteRes.json();
+  const token=new URLSearchParams(new URL(invite.inviteUrl).hash.slice(1)).get("roomInvite");
+  assert.equal((await api("POST",pathFor(privateRoom,"claim"),"b",{token})).status,200);
+  assert.equal((await api("POST",pathFor(privateRoom,"claim"),"c",{token})).status,403);
+  const b=await connectAuthorized(app,privateRoom,"B",{authorization:"Bearer b"});
+  assert.equal((await b.next(x=>x.type==="welcome")).authenticated,true);
+  const management=await (await api("GET",pathFor(privateRoom,"members"),"a")).json();
+  assert.equal(management.members[0].displayName,"B");
+  assert.equal(management.members[0].active,true);
+  assert.equal((await api("POST",pathFor(privateRoom,"members"),"b",{memberId:management.members[0].memberId,action:"ban"})).status,403);
+  // A fresh device has an unused ticket before the owner bans; handshake must still be rejected.
+  const ticket=await auth(privateRoom,"b");assert.equal(ticket.response.status,201);
+  assert.equal((await api("POST",pathFor(privateRoom,"members"),"a",{memberId:management.members[0].memberId,action:"ban"})).status,200);
+  assert.equal((await b.next(x=>x.type==="error")).code,"room_banned");
+  const stale=connect(app.wsUrl+ticket.body.signalingPath,app.httpUrl);
+  assert.equal((await stale.next(x=>x.type==="error")).code,"room_banned");
+  assert.equal((await auth(privateRoom,"b")).response.status,403);
+  const visitor=await connectAuthorized(app,publicRoom,"B",{authorization:"Bearer b"});
+  await visitor.next(x=>x.type==="welcome");
+  const visitorId=(await (await api("GET",pathFor(publicRoom,"members"),"a")).json()).members[0].memberId;
+  assert.equal((await api("POST",pathFor(publicRoom,"members"),"a",{memberId:visitorId,action:"ban"})).status,200);
+  assert.equal((await visitor.next(x=>x.type==="error")).code,"room_banned");
+  await app.close();
+  app=await startTestServer(config,{oidcVerifier:verifier});
+  const mine=await (await api("GET","/api/rooms","a")).json();
+  assert.equal(mine.ownRooms.length,2);
+  assert.equal((await auth(publicRoom,"b")).response.status,403);
+  assert.equal((await auth(privateRoom,"b")).response.status,403);
+  assert.equal((await api("POST",pathFor(publicRoom,"members"),"a",{memberId:visitorId,action:"unban"})).status,200);
+  assert.equal((await auth(publicRoom,"b")).response.status,201);
+  const privateMember=(await (await api("GET",pathFor(privateRoom,"members"),"a")).json()).members[0];
+  assert.equal((await api("POST",pathFor(privateRoom,"members"),"a",{memberId:privateMember.memberId,action:"unban"})).status,200);
+  assert.equal((await auth(privateRoom,"b")).response.status,403);
+  assert.equal((await api("GET","/api/rooms","b")).status,200);
+});

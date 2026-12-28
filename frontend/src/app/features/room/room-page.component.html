@@ -10,8 +10,8 @@
         <span id="connection-status">{{ connectionLabel() }}</span>
       </div>
       @if (config.value()?.auth?.mode !== 'disabled' && !auth.authenticated()) {
-        <button id="login" class="button ghost compact" type="button" [disabled]="auth.busy() || !auth.authorizationReady()" (click)="auth.login()">Anmelden</button>
-        <button id="register" class="button primary compact" type="button" [disabled]="auth.busy() || !auth.authorizationReady()" (click)="auth.register()">Konto erstellen</button>
+        <button id="login" class="button ghost compact" type="button" [disabled]="auth.busy() || !auth.authorizationReady()" (click)="auth.login(roomLoginDestination())">Anmelden</button>
+        <button id="register" class="button primary compact" type="button" [disabled]="auth.busy() || !auth.authorizationReady()" (click)="auth.register(roomLoginDestination())">Konto erstellen</button>
       } @else if (auth.authenticated()) {
         <div class="user-chip"><span class="avatar" aria-hidden="true">{{ auth.username().slice(0, 1).toUpperCase() }}</span><span>{{ auth.username() }}</span></div>
         <button id="logout" class="icon-button" type="button" title="Abmelden" aria-label="Abmelden" (click)="logout()">
@@ -188,7 +188,7 @@
               <legend>Sichtbarkeit</legend>
               <button type="button" [class.selected]="newRoomVisibility() === 'private'" [attr.aria-pressed]="newRoomVisibility() === 'private'" (click)="newRoomVisibility.set('private')">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10V8a5 5 0 0110 0v2M5 10h14v11H5z"/></svg>
-                <span><strong>Privat</strong><small>Nur mit Link</small></span>
+                <span><strong>Privat</strong><small>Nur mit Einmal-Einladung</small></span>
               </button>
               <button type="button" [disabled]="!canOwnRooms()" [class.selected]="newRoomVisibility() === 'public'" [attr.aria-pressed]="newRoomVisibility() === 'public'" (click)="newRoomVisibility.set('public')">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 010 18M12 3a15 15 0 000 18"/></svg>
@@ -220,6 +220,93 @@
           </section>
         </section>
 
+        @if (pendingRoomInvite()) {
+          <section class="surface" id="room-invite-acceptance">
+            <h2>Einladung zu einem Raum</h2>
+            <p>Einmal-Einladungen werden mit deinem angemeldeten Konto verbunden. Danach erscheint der Raum in deiner persönlichen Übersicht.</p>
+            @if (auth.authenticated()) {
+              <button class="button primary" type="button" [disabled]="directory.busy()" (click)="acceptRoomInvite()">Einladung annehmen</button>
+            } @else {
+              <button class="button primary" type="button" [disabled]="auth.busy() || !auth.authorizationReady()" (click)="auth.login(roomLoginDestination())">Anmelden und Einladung annehmen</button>
+            }
+          </section>
+        }
+
+        <section class="room-list-section" aria-labelledby="own-rooms-heading">
+          <div class="list-heading">
+            <div><p class="eyebrow">Deine Sammlung</p><h2 id="own-rooms-heading">Meine Räume</h2><p>Hier findest du alle von dir erstellten Räume – öffentliche und private.</p></div>
+            <span class="count-badge">{{ directory.ownRooms().length }}</span>
+          </div>
+          <div class="room-grid">
+            @for (room of directory.ownRooms(); track room.roomId) {
+              <article class="room-card owned">
+                <div class="room-card-top">
+                  <span class="room-avatar" [class.public]="room.visibility === 'public'" aria-hidden="true">{{ room.title.slice(0, 1).toUpperCase() }}</span>
+                  <button class="visibility-badge editable" [class.public]="room.visibility === 'public'" type="button" [disabled]="directory.busy()" (click)="setVisibility(room, room.visibility === 'public' ? 'private' : 'public')" [attr.aria-label]="room.visibility === 'public' ? 'Raum privat schalten' : 'Raum öffentlich schalten'">
+                    <span></span>{{ room.visibility === 'public' ? 'Öffentlich' : 'Privat' }}
+                  </button>
+                </div>
+                <div><h3>{{ room.title }}</h3><code>{{ room.roomId }}</code></div>
+                <div class="room-card-meta">
+                  <span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0112 0M16 5a3 3 0 010 6M18 14a5 5 0 013 6"/></svg>{{ room.participantCount }} / {{ room.maxParticipants }}</span>
+                  <button class="text-action" type="button" (click)="copyRoomInvite(room)">Einladen</button>
+                </div>
+                <button class="button primary wide" type="button" [disabled]="!canEnter()" (click)="enterListedRoom(room)">{{ session.roomId() === room.roomId && session.joined() ? 'Zum Live-Raum' : 'Raum öffnen' }}</button>
+                <button class="button ghost wide" type="button" [disabled]="directory.busy()" (click)="manageRoom(room)">Raum verwalten</button>
+                @if (room.visibility === 'private') {
+                  <button class="button ghost wide" type="button" [disabled]="!canEnter()" (click)="openSecondBrainRoom(room)">Second Brain öffnen</button>
+                }
+                @if (managedRoom() === room.roomId) {
+                  <section class="surface" aria-label="Raumverwaltung">
+                    <p><strong>Raum-Owner · Verwaltung</strong></p>
+                    <label>Raumname bearbeiten<input maxlength="80" [ngModel]="managedTitle()" (ngModelChange)="managedTitle.set($event)"></label>
+                    <button class="button ghost wide" type="button" [disabled]="directory.busy() || !managedTitle().trim()" (click)="renameManagedRoom()">Namen speichern</button>
+                    <div class="inline-actions">
+                      <button class="button ghost" type="button" [disabled]="directory.busy()" (click)="refreshRoomManagement()">Aktualisieren</button>
+                      <button class="button ghost" type="button" [disabled]="directory.busy()" (click)="issueRoomInvite(room)">Neue Einmal-Einladung</button>
+                    </div>
+                    @if (generatedInvite()) {
+                      <label>Einladungslink (einmalig, 7 Tage)<input readonly [value]="generatedInvite()" aria-label="Einmal-Einladungslink"></label>
+                      <button class="button ghost wide" type="button" (click)="copyGeneratedInvite()">Einladungslink kopieren</button>
+                    }
+                    <h4>Offene Einladungen</h4>
+                    @for (invite of management().invites; track invite.inviteId) {
+                      <div class="inline-actions"><span>Einmal-Einladung</span><button class="button ghost" type="button" [disabled]="directory.busy()" (click)="revokeRoomInvite(invite.inviteId)">Widerrufen</button></div>
+                    } @empty { <p>Keine offenen Einladungen.</p> }
+                    <h4>Teilnehmer &amp; Berechtigungen</h4>
+                    @for (person of management().members; track person.memberId) {
+                      <p><strong>{{ person.displayName }}</strong> · {{ person.status === 'banned' ? 'Gesperrt' : person.status === 'invited' ? 'Eingeladenes Konto' : 'Besucher' }} · {{ person.active ? 'Im Raum' : 'Nicht verbunden' }}</p>
+                      @if (person.status === 'banned') {
+                        <button class="button ghost" type="button" [disabled]="directory.busy()" (click)="moderateRoomMember(person.memberId, 'unban')">Entsperren</button>
+                      } @else {
+                        <div class="inline-actions">
+                          <button class="button ghost" type="button" [disabled]="directory.busy()" (click)="moderateRoomMember(person.memberId, 'kick')">Entfernen</button>
+                          <button class="button ghost" type="button" [disabled]="directory.busy()" (click)="moderateRoomMember(person.memberId, 'ban')">Sperren</button>
+                        </div>
+                      }
+                    } @empty { <p>Keine anderen Teilnehmer oder dauerhaft berechtigten Konten.</p> }
+                  </section>
+                }
+              </article>
+            } @empty {
+              <div class="list-empty private-empty"><span aria-hidden="true">◇</span><strong>Noch keine eigenen Räume</strong><p>Erstelle oben einen Raum. Eigene private Räume bleiben nur in deiner Sammlung sichtbar.</p></div>
+            }
+          </div>
+        </section>
+
+        @if (auth.authenticated() && directory.invitedRooms().length > 0) {
+          <section class="room-list-section" aria-labelledby="invited-rooms-heading">
+            <div class="list-heading"><div><h2 id="invited-rooms-heading">Meine Einladungen</h2><p>Räume, in denen dein Konto eine Einladung angenommen hat.</p></div></div>
+            <div class="room-grid">
+              @for (room of directory.invitedRooms(); track room.roomId) {
+                <article class="room-card"><h3>{{ room.title }}</h3><span>{{ room.visibility === 'private' ? 'Privat' : 'Öffentlich' }} · Eingeladen</span>
+                  <button class="button primary wide" type="button" [disabled]="!canEnter()" (click)="enterListedRoom(room)">Raum öffnen</button>
+                </article>
+              }
+            </div>
+          </section>
+        }
+
         <section class="room-list-section" aria-labelledby="public-rooms-heading">
           <div class="list-heading">
             <div><p class="eyebrow">Entdecken</p><h2 id="public-rooms-heading">Öffentliche Räume</h2><p>Diese Räume sind für alle Besucher sichtbar und direkt erreichbar.</p></div>
@@ -241,33 +328,6 @@
               </article>
             } @empty {
               <div class="list-empty"><span aria-hidden="true">◎</span><strong>Noch kein öffentlicher Raum</strong><p>Ein angemeldeter Nutzer kann den ersten sichtbaren Raum anlegen.</p></div>
-            }
-          </div>
-        </section>
-
-        <section class="room-list-section" aria-labelledby="own-rooms-heading">
-          <div class="list-heading">
-            <div><p class="eyebrow">Deine Sammlung</p><h2 id="own-rooms-heading">Meine Räume</h2><p>Hier findest du alle von dir erstellten Räume – öffentliche und private.</p></div>
-            <span class="count-badge">{{ directory.ownRooms().length }}</span>
-          </div>
-          <div class="room-grid">
-            @for (room of directory.ownRooms(); track room.roomId) {
-              <article class="room-card owned">
-                <div class="room-card-top">
-                  <span class="room-avatar" [class.public]="room.visibility === 'public'" aria-hidden="true">{{ room.title.slice(0, 1).toUpperCase() }}</span>
-                  <button class="visibility-badge editable" [class.public]="room.visibility === 'public'" type="button" [disabled]="directory.busy()" (click)="setVisibility(room, room.visibility === 'public' ? 'private' : 'public')" [attr.aria-label]="room.visibility === 'public' ? 'Raum privat schalten' : 'Raum öffentlich schalten'">
-                    <span></span>{{ room.visibility === 'public' ? 'Öffentlich' : 'Privat' }}
-                  </button>
-                </div>
-                <div><h3>{{ room.title }}</h3><code>{{ room.roomId }}</code></div>
-                <div class="room-card-meta">
-                  <span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0112 0M16 5a3 3 0 010 6M18 14a5 5 0 013 6"/></svg>{{ room.participantCount }} / {{ room.maxParticipants }}</span>
-                  <button class="text-action" type="button" (click)="copyRoomInvite(room)">Link kopieren</button>
-                </div>
-                <button class="button primary wide" type="button" [disabled]="!canEnter()" (click)="enterListedRoom(room)">{{ session.roomId() === room.roomId && session.joined() ? 'Zum Live-Raum' : 'Raum öffnen' }}</button>
-              </article>
-            } @empty {
-              <div class="list-empty private-empty"><span aria-hidden="true">◇</span><strong>Noch keine eigenen Räume</strong><p>Erstelle oben einen Raum. Private Einträge erscheinen nur für dich.</p></div>
             }
           </div>
         </section>
@@ -1098,7 +1158,7 @@
               <button class="button ghost" type="button" (click)="logout()">Abmelden</button>
             } @else {
               <p>Neue Nutzer können ihr Konto direkt bei Keycloak registrieren und danach eigene Räume verwalten.</p>
-              <div class="inline-actions"><button class="button ghost" type="button" [disabled]="auth.busy() || !auth.authorizationReady()" (click)="auth.login()">Anmelden</button><button class="button primary" type="button" [disabled]="auth.busy() || !auth.authorizationReady()" (click)="auth.register()">Konto erstellen</button></div>
+              <div class="inline-actions"><button class="button ghost" type="button" [disabled]="auth.busy() || !auth.authorizationReady()" (click)="auth.login(roomLoginDestination())">Anmelden</button><button class="button primary" type="button" [disabled]="auth.busy() || !auth.authorizationReady()" (click)="auth.register(roomLoginDestination())">Konto erstellen</button></div>
             }
           </section>
           }

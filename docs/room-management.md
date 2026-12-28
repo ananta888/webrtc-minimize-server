@@ -1,0 +1,33 @@
+# Persönliche Meet-Räume und Raumverwaltung
+
+## Bedienung
+
+Nach Anmeldung mit dem bestehenden Ananta-Konto erscheinen unter **Meine Räume** alle von diesem Konto erstellten registrierten öffentlichen und privaten Räume. Mit einer angenommenen Einmal-Einladung werden Räume unter **Meine Einladungen** wiedergefunden. Der Raum bleibt auch ohne Teilnehmer und nach einem Neustart im konfigurierten Raumverzeichnis; WebRTC-Mitgliedschaft, Peer-IDs, Medien und Chat bleiben flüchtig.
+
+* **Raum verwalten** ist für Eigentümer auch ohne aktive Signaling-Verbindung verfügbar. Name und Sichtbarkeit sind änderbar.
+* **Neue Einmal-Einladung** erzeugt einen Link mit Fragment-Token, der nicht im HTTP-URL-Request erscheint. Der Link gilt sieben Tage, ist einmalig nutzbar und kann bis zur Annahme widerrufen werden. Empfänger melden sich mit ihrem eigenen Konto an und klicken auf **Einladung annehmen**. Alte private Raumcode-Links sind keine Einladungsberechtigung; der Owner muss einen neuen Link erstellen.
+* **Entfernen** trennt den aktiven Teilnehmer und entzieht eine eventuell vorhandene dauerhafte Einladung. Ein öffentlicher Raum kann danach erneut betreten werden; ein privater erfordert erneut eine Einladung.
+* **Sperren** trennt alle aktiven Geräte des Kontos in diesem Raum und verhindert auch neue Tickets, alte noch nicht eingelöste Tickets und weitere Einladungsannahme. **Entsperren** hebt nur die Sperre auf: öffentliche Räume können wieder betreten werden, private Räume brauchen eine neue Einladung. Sperren sind pro Raum und Konto, nicht global.
+* In der Verwaltung erscheinen dauerhaft eingeladene/gesperrte Konten und aktuelle authentifizierte Besucher. Normale öffentliche Besucher, die den Raum verlassen haben, werden nicht dauerhaft als Teilnehmerregister gespeichert. Eine Person mit einer öffentlichen Besucherrolle kann selbst keine Verwaltung durchführen. Es gibt keine automatische globale Administratorrolle oder delegierte Room-Admin-Rolle.
+* **Second Brain öffnen** ist auf eigenen privaten Raumkarten verfügbar. Es öffnet denselben Raum und den vorhandenen lokalen Second-Brain-Launcher. Die private Geräteadresse, Dokumente, OCR-Ergebnisse und Agentenfragen werden nicht an andere Teilnehmer gesendet. Eine Agenten-Anbindung zum privaten RAG im Raum ist hier nicht implementiert. Die Kamera bleibt die separate private Tailnet-App.
+
+## Authentisierung, Store und API
+
+Der einzige Owner-Principal bleibt der von verifizierten OIDC-Claims abgeleitete kanonische Issuer|Subject, nicht ein Anzeigename oder eine vom Client gelieferte Benutzerkennung. Neuer Scope: unveränderter RoomDirectoryStore plus zwei neue SQLite-Tabellen mit Foreign Keys. Der Store schreibt Einladungs-Digests mit Ablaufzeit sowie Status (invited/banned) und verifizierte Kontobindungen; weder Link-Klartext noch Peer-ID oder Medien werden persistiert. Ohne konfigurierte ROOM_DIRECTORY_DB bleiben Test- und Dev-Verzeichnisse flüchtig. Mit konfigurierter DB werden registrierte Räume nicht idle-geprunt. Maximal 100 registrierte Räume pro Owner (konfigurierbar), 1000 ACL-Einträge und 50 offene Einmal-Einladungen pro Raum. Keine automatische Rückgewinnung bereits vor diesem Release gelöschter Einträge und keine erratene Eigentümerschaft.
+
+* GET /api/rooms: publicRooms, ownRooms und invitedRooms; private Metadaten nur Owner bzw. eingeladenem Konto.
+* GET /api/rooms/{roomId}/members: owner-only Verwaltung; opaque memberId, Displayname, Status, aktuelle Aktivität, offene Einladung-IDs/Ablauf. Keine Principals im Response.
+* POST /api/rooms/{roomId}/invite mit leerem Objekt: Owner erstellt Einladung. Mit revokeId: Owner widerruft offene Einladung.
+* POST /api/rooms/{roomId}/claim mit token: authentifizierter Empfänger akzeptiert einmalig; kein OIDC-Token in URL.
+* POST /api/rooms/{roomId}/members mit memberId und action (kick, ban, unban): Owner-only. Der Owner ist kein moderierbarer Teilnehmer. Sperre wird vor Ticket-Ausgabe und vor WebSocket-Membership geprüft. Wechsel public -> private trennt nicht berechtigte Human-Peers. Der weiterhin getrennte Machine-Grant-Pfad bedarf bereits einer kryptografisch geprüften, explizit raumgebundenen Hub-Autorisierung.
+* Ein unbekannter normaler generierter Room-Code in einer produktiven, OIDC-pflichtigen persistenten Installation wird nicht als alter privater Raum wiederhergestellt. Owner muss neuen Raum erstellen; keine stillschweigende Öffnung.
+
+## Upgrade / Rollback
+
+Schema 1 -> 2 fügt zwei Tabellen hinzu und behält bestehende Raum-ID, Titel, Sichtbarkeit und Owner-Principal. Vor dem Serverwechsel konsistentes SQLite-Backup serverseitig erstellen und Verzeichnispersistenz, Container-Umgebung, Ports, Mounts und Networks sichern; keine Daten aus echten Räumen veröffentlichen. Der alte Server akzeptiert Schema 2 absichtlich nicht. Rückkehr zur v1-Instanz ist nur direkt vor neuen v2-Schreibvorgängen mit geprüftem v1-Backup sicher. Nach echten v2-Schreibvorgängen nicht still zurücksichern (neue Einladungen/Räume/Sperren würden verloren gehen), sondern Fehler forward-fixen oder vom Owner genehmigt und mit gesicherter v2-Kopie abgleichen.
+
+Das wiederverwendbare Image wird aus der unveränderten bisherigen Runtime-Basis gebaut; nur Browser-Assets, NOTICE und die beiden Backend-Module room-directory.js und server.js werden ersetzt. Keine Änderungen an TURN, Media, Machine Trust, Keycloak, CodeCompass-Gateway oder den privaten Scanner-Endpunkten.
+
+## Teststand
+
+Isolierte v1-Datenbankmigration, künstliches Überschreiten des Idle-Timeouts, Neustart, Konto-/Owner-/Fremdzugriff, Einmal-Token/Expiry/Widerruf, Kick/Ban/Unban, öffentliche Sperren und alte Ticket-Race wurden mit künstlichen Testidentitäten geprüft. Echter desktop Chromium und mobiler Firefox: private Raumkarte erstellen, nach Leerlauf/Reload wiederfinden, Link erhalten, als zweites Konto annehmen, tatsächlich per WebSocket beitreten, im getrennten Owner-Browser sperren, Einladung verschwindet, entsperren ohne private Berechtigung und Owner in neuer Session mit identischer Raum-ID bestätigt. Kein Capture, keine Provider-Aufrufe und keine echten persönlichen Daten. Das ist noch keine Abnahme des produktiven Keycloak-/Oracle-Rollouts.

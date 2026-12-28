@@ -44,6 +44,7 @@ import {
   RoomDirectoryService,
   RoomSummary,
   RoomVisibility,
+  RoomManagement,
 } from "../../rooms/room-directory.service";
 import { MediaControlBarComponent } from "../../shared/media-control-bar.component";
 import { RoomParticipantListComponent } from "../../shared/room-participant-list.component";
@@ -183,9 +184,15 @@ export class RoomPageComponent implements OnInit, OnDestroy {
     if (!query) return null;
     return this.filteredRecentCaptions().length;
   });
+  readonly managedRoom = signal("");
+  readonly management = signal<RoomManagement>({ members: [], invites: [] });
+  readonly generatedInvite = signal("");
+  readonly managedTitle = signal("");
+  readonly pendingRoomInvite = signal("");
+  readonly pendingInviteRoom = signal("");
   readonly currentRoom = computed(() => {
     const roomId = this.session.joined() ? this.session.roomId() : this.roomInput();
-    return [...this.directory.ownRooms(), ...this.directory.publicRooms()]
+    return [...this.directory.ownRooms(), ...this.directory.invitedRooms(), ...this.directory.publicRooms()]
       .find((room) => room.roomId === roomId) || null;
   });
   readonly currentRoomTitle = computed(() => (
@@ -265,6 +272,11 @@ export class RoomPageComponent implements OnInit, OnDestroy {
       this.activeSection.set(params.get("section") as AppSection);
     }
     this.roomInput.set(params.get("room") || "");
+    const inviteToken = new URLSearchParams(location.hash.slice(1)).get("roomInvite") || "";
+    const inviteRoom = params.get("room") || "";
+    if (/^[A-Za-z0-9_-]{43}$/.test(inviteToken) && /^room-[a-f0-9]{18}$/.test(inviteRoom)) {
+      this.pendingRoomInvite.set(inviteToken); this.pendingInviteRoom.set(inviteRoom);
+    }
     this.selectedMode.set(params.get("mode") === "pair" ? "pair" : "room");
     this.session.setWorkspaceInvite(params.get("workspaceInvite") || "");
     try {
@@ -406,6 +418,8 @@ export class RoomPageComponent implements OnInit, OnDestroy {
     this.session.leave();
     this.activeSection.set("rooms");
     this.directory.clearOwnRooms();
+    this.managedRoom.set(""); this.management.set({ members: [], invites: [] }); this.generatedInvite.set("");
+    this.pendingRoomInvite.set(""); this.pendingInviteRoom.set("");
     this.mediaAgentOnboarding.clear();
     this.nativePackagerOnboarding.clear();
     await this.auth.logout();
@@ -433,14 +447,93 @@ export class RoomPageComponent implements OnInit, OnDestroy {
     await this.directory.load();
   }
 
+  roomLoginDestination(): string {
+    return this.pendingRoomInvite() ? "/?room=" + encodeURIComponent(this.pendingInviteRoom()) + "&mode=room#roomInvite=" + encodeURIComponent(this.pendingRoomInvite()) : "/";
+  }
+
+  async acceptRoomInvite(): Promise<void> {
+    this.clearMessages();
+    try {
+      await this.directory.claim(this.pendingInviteRoom(), this.pendingRoomInvite());
+      this.roomInput.set(this.pendingInviteRoom()); this.selectedMode.set("room");
+      history.replaceState(null, "", "/?room=" + encodeURIComponent(this.pendingInviteRoom()) + "&mode=room");
+      this.pendingRoomInvite.set(""); this.pendingInviteRoom.set("");
+      await this.directory.load();
+      this.notice.set("Einladung angenommen. Der Raum bleibt in deiner persönlichen Raumübersicht.");
+    } catch (error) { this.pageError.set(error instanceof Error ? error.message : "Einladung konnte nicht angenommen werden."); }
+  }
+
+  async manageRoom(room: RoomSummary): Promise<void> {
+    if (!room.owned) return;
+    this.clearMessages();
+    this.management.set({ members: [], invites: [] });
+    this.generatedInvite.set("");
+    this.managedRoom.set(room.roomId);
+    this.managedTitle.set(room.title);
+    await this.refreshRoomManagement(room.roomId);
+  }
+  async renameManagedRoom(): Promise<void> {
+    const roomId = this.managedRoom(), title = this.managedTitle().trim();
+    if (!roomId || !title) return;
+    try {
+      await this.directory.update(roomId, { title });
+      await this.directory.load();
+      this.notice.set("Raum umbenannt.");
+    } catch (error) { this.pageError.set(error instanceof Error ? error.message : "Raum konnte nicht umbenannt werden."); }
+  }
+  async refreshRoomManagement(roomId = this.managedRoom()): Promise<void> {
+    if (!roomId) return;
+    try {
+      const result = await this.directory.management(roomId);
+      if (this.managedRoom() === roomId) this.management.set(result);
+    } catch (error) { this.pageError.set(error instanceof Error ? error.message : "Verwaltung konnte nicht geladen werden."); }
+  }
+  async issueRoomInvite(room: RoomSummary): Promise<void> {
+    if (!room.owned) return;
+    this.clearMessages();
+    this.managedRoom.set(room.roomId);
+    this.managedTitle.set(room.title);
+    try {
+      const invite = await this.directory.invite(room.roomId);
+      if (this.managedRoom() !== room.roomId) return;
+      this.generatedInvite.set(invite.inviteUrl);
+      await this.refreshRoomManagement(room.roomId);
+      this.notice.set("Einmal-Einladung erstellt. Sie gilt sieben Tage und bindet sich nach Annahme an das eingeloggte Konto.");
+    } catch (error) { this.pageError.set(error instanceof Error ? error.message : "Einladung konnte nicht erstellt werden."); }
+  }
+  async revokeRoomInvite(inviteId: string): Promise<void> {
+    const roomId = this.managedRoom();
+    try {
+      await this.directory.revokeInvite(roomId, inviteId);
+      if (this.managedRoom() === roomId) { this.generatedInvite.set(""); await this.refreshRoomManagement(roomId); }
+    } catch (error) { this.pageError.set(error instanceof Error ? error.message : "Einladung konnte nicht widerrufen werden."); }
+  }
+  async moderateRoomMember(memberId: string, action: "kick" | "ban" | "unban"): Promise<void> {
+    const roomId = this.managedRoom();
+    try {
+      const result = await this.directory.moderate(roomId, memberId, action);
+      if (this.managedRoom() === roomId) this.management.set(result);
+      this.notice.set(action === "ban" ? "Konto gesperrt." : action === "unban" ? "Sperre aufgehoben; private Räume erfordern erneut eine Einladung." : "Teilnehmer entfernt.");
+      await this.directory.load();
+    } catch (error) { this.pageError.set(error instanceof Error ? error.message : "Aktion nicht möglich."); }
+  }
+  async copyGeneratedInvite(): Promise<void> { if (this.generatedInvite()) await this.copy(this.generatedInvite()); }
+  async openSecondBrainRoom(room: RoomSummary): Promise<void> {
+    if (room.owned && room.visibility === "private") await this.enterRoom(room.roomId, "room", { clearWorkspaceInvite: true, section: "second-brain" });
+  }
   async copyInvite(): Promise<void> {
+    const room = this.currentRoom();
+    if (room?.owned) {
+      this.activeSection.set("rooms"); await this.issueRoomInvite(room); return;
+    }
+    if (room?.visibility === "private") {
+      this.pageError.set("Nur der Raum-Eigentümer kann Einladungen erstellen."); return;
+    }
     const value = this.session.inviteUrl();
     if (value) await this.copy(value);
   }
 
-  async copyRoomInvite(room: RoomSummary): Promise<void> {
-    await this.copy(`${location.origin}/?room=${encodeURIComponent(room.roomId)}&mode=room`);
-  }
+  async copyRoomInvite(room: RoomSummary): Promise<void> { await this.issueRoomInvite(room); }
 
   sendChat(): void {
     this.mesh.sendChat(this.chatInput());

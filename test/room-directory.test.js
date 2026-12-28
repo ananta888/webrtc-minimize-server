@@ -122,7 +122,7 @@ test("RoomDirectory keeps a public entry and its room id across a restart when a
   );
 });
 
-test("RoomDirectory restarts the idle clock on restore and persists prune removals", (t) => {
+test("RoomDirectory retains durable ordinary rooms after idle expiry and restart", (t) => {
   const { filename, cleanup } = temporaryDatabase();
   t.after(cleanup);
   const first = new RoomDirectory({ idleTtlMs: 1_000, filename, now: 0 });
@@ -134,12 +134,12 @@ test("RoomDirectory restarts the idle clock on restore and persists prune remova
   const restarted = new RoomDirectory({ idleTtlMs: 1_000, filename, now: 100_000 });
   assert.equal(restarted.prune(100_500), 0);
   assert.deepEqual(restarted.list().publicRooms.map((room) => room.roomId), ["room-old"]);
-  assert.equal(restarted.prune(101_000), 1);
+  assert.equal(restarted.prune(101_000), 0);
   restarted.close();
 
   const again = new RoomDirectory({ idleTtlMs: 1_000, filename, now: 200_000 });
   t.after(() => again.close());
-  assert.equal(again.roomCount, 0);
+  assert.equal(again.roomCount, 1);
 });
 
 test("RoomDirectory skips tampered rows and refuses a newer store schema", (t) => {
@@ -241,4 +241,57 @@ test("RoomDirectory pins are operator-owned and strictly validated", () => {
   ]) {
     assert.throws(() => normalizePinnedRooms(pins), /room_directory_pins_invalid/);
   }
+});
+
+test("v1 migration, secure invites, private removal and public bans survive idle and restart", t => {
+  const { filename, cleanup } = temporaryDatabase(); t.after(cleanup);
+  const old = new RoomDirectory({ filename, now: 0 });
+  for (const [roomId, visibility] of [["room-private","private"],["room-public","public"]])
+    old.create({ roomId, title:roomId, visibility, ownerPrincipal:"issuer|owner" }, 0);
+  old.close();
+  const legacy = new DatabaseSync(filename);
+  legacy.exec("DROP TABLE room_acl; DROP TABLE room_invites; PRAGMA user_version=1;"); legacy.close();
+  const d = new RoomDirectory({ filename, idleTtlMs:1000, now:1000 });
+  assert.equal(d.prune(100_000), 0);
+  assert.throws(()=>d.authorizeJoin("room-private","issuer|guest"),/room_invitation_required/);
+  assert.throws(()=>d.invite("room-private","issuer|guest"),/room_owner_required/);
+  const i=d.invite("room-private","issuer|owner",2000);
+  assert.equal(d.pendingInvites("room-private","issuer|owner",2000).length,1);
+  assert.equal(JSON.stringify(d.pendingInvites("room-private","issuer|owner",2000)).includes(i.token),false);
+  d.claim("room-private","issuer|guest","Guest",i.token,2001);
+  assert.throws(()=>d.claim("room-private","issuer|other","Other",i.token,2002),/room_invite_invalid/);
+  d.authorizeJoin("room-private","issuer|guest");
+  const member=d.membersForOwner("room-private","issuer|owner")[0];
+  assert.throws(()=>d.moderate("room-private","issuer|guest",member.memberId,"ban"),/room_owner_required/);
+  d.moderate("room-private","issuer|owner",member.memberId,"kick");
+  assert.throws(()=>d.authorizeJoin("room-private","issuer|guest"),/room_invitation_required/);
+
+  const invite=d.invite("room-private","issuer|owner",3000);
+  d.revokeInvite("room-private","issuer|owner",invite.inviteId);
+  assert.throws(()=>d.claim("room-private","issuer|guest","Guest",invite.token,3001),/room_invite_invalid/);
+  const expired=d.invite("room-private","issuer|owner",4000);
+  assert.throws(()=>d.claim("room-private","issuer|guest","Guest",expired.token,expired.expiresAt),/room_invite_invalid/);
+  const again=d.invite("room-private","issuer|owner",5000);
+  d.claim("room-private","issuer|guest","Guest",again.token,5001);
+  const publicPeer={authenticated:true,machine:false,principal:"issuer|guest",name:"Guest"};
+  const publicMember=d.membersForOwner("room-public","issuer|owner",[publicPeer])[0];
+  d.moderate("room-public","issuer|owner",publicMember.memberId,"ban",[publicPeer]);
+  assert.throws(()=>d.authorizeJoin("room-public","issuer|guest"),/room_banned/);
+  d.close();
+
+  const restarted=new RoomDirectory({filename,idleTtlMs:1000,now:200_000}); t.after(()=>restarted.close());
+  assert.equal(restarted.prune(400_000),0);
+  assert.equal(restarted.list({principal:"issuer|owner"}).ownRooms.length,2);
+  assert.equal(restarted.list({principal:"issuer|guest"}).invitedRooms.length,1);
+  assert.equal(restarted.list({principal:"issuer|other"}).invitedRooms.length,0);
+  restarted.authorizeJoin("room-private","issuer|guest");
+  assert.throws(()=>restarted.authorizeJoin("room-public","issuer|guest"),/room_banned/);
+  const banned=restarted.membersForOwner("room-public","issuer|owner")[0];
+  assert.equal(banned.status,"banned");
+  restarted.moderate("room-public","issuer|owner",banned.memberId,"unban");
+  restarted.authorizeJoin("room-public","issuer|guest");
+  restarted.moderate("room-private","issuer|owner",restarted.membersForOwner("room-private","issuer|owner")[0].memberId,"ban");
+  const privateBan=restarted.membersForOwner("room-private","issuer|owner")[0];
+  restarted.moderate("room-private","issuer|owner",privateBan.memberId,"unban");
+  assert.throws(()=>restarted.authorizeJoin("room-private","issuer|guest"),/room_invitation_required/);
 });
