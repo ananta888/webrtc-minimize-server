@@ -100,6 +100,7 @@ test("owner-selected private room embedding is account-and-room local, explicit,
       await selector.locator("option",{hasText:"A private two"}).waitFor({state:"attached",timeout:6000}).catch(async e=>{console.log("room test options:",await selector.locator("option").allTextContents(), "errors",errors, "page error",await p.locator("#app-error").allTextContents());throw e});
       assert.deepEqual((await selector.locator("option").evaluateAll(els=>els.map(x=>x.value))).sort(),["",one,two].sort());
       await selector.selectOption(one);
+      await p.getByText("Alternative Verbindung über Tailscale",{exact:true}).click();
       const addr=p.getByLabel("Private Second-Brain-Adresse");
       await addr.fill("https://example.com:9443/");assert.equal(await p.getByRole("button",{name:"Mit diesem Raum koppeln"}).isDisabled(),true);
       await addr.fill("https://my-device.example-tail.ts.net:9443/");await p.getByRole("button",{name:"Mit diesem Raum koppeln"}).click();
@@ -113,16 +114,16 @@ test("owner-selected private room embedding is account-and-room local, explicit,
       assert.equal(await addr.inputValue(),"");
       await addr.fill("https://other-device.example-tail.ts.net:9443/");await p.getByRole("button",{name:"Mit diesem Raum koppeln"}).click();
       await p.getByRole("button",{name:"Dokumente hier öffnen"}).click();await frame.waitFor();assert.equal(await frame.getAttribute("src"),secondUrl);
-      await p.reload();await selector.locator("option",{hasText:"A private two"}).waitFor({state:"attached"});await p.waitForFunction(()=>document.querySelector("#sb-room-url")?.value.includes("other-device"));
+      await p.reload();await selector.locator("option",{hasText:"A private two"}).waitFor({state:"attached"});await p.getByText("Alternative Verbindung über Tailscale",{exact:true}).click();await p.waitForFunction(()=>document.querySelector("#sb-room-url")?.value.includes("other-device"));
       assert.equal(await frame.count(),0);
       await selector.selectOption(one);assert.equal(await addr.inputValue(),"https://my-device.example-tail.ts.net:9443/");
       await p.getByRole("button",{name:"Dokumente hier öffnen"}).click();await frame.waitFor();
       await p.evaluate(token=>sessionStorage.setItem("webrtc.oidc.access-token",token),b);await p.reload();
       await selector.locator("option",{hasText:"B private"}).waitFor({state:"attached"});
       assert.deepEqual(await selector.locator("option").evaluateAll(els=>els.map(x=>x.value)),["",other]);
-      assert.equal(await frame.count(),0);await selector.selectOption(other);assert.equal(await addr.inputValue(),"");
+      assert.equal(await frame.count(),0);await selector.selectOption(other);await p.getByText("Alternative Verbindung über Tailscale",{exact:true}).click();assert.equal(await addr.inputValue(),"");
       await p.evaluate(token=>sessionStorage.setItem("webrtc.oidc.access-token",token),a);await p.reload();
-      await selector.locator("option",{hasText:"A private one"}).waitFor({state:"attached"});await selector.selectOption(one);
+      await selector.locator("option",{hasText:"A private one"}).waitFor({state:"attached"});await selector.selectOption(one);await p.getByText("Alternative Verbindung über Tailscale",{exact:true}).click();
       assert.equal(await addr.inputValue(),"https://my-device.example-tail.ts.net:9443/");
       await p.getByRole("button",{name:"Kopplung entfernen"}).click();await p.waitForFunction(()=>document.querySelector("#sb-room-url")?.value==="");
       await selector.selectOption(two);assert.equal(await addr.inputValue(),"https://other-device.example-tail.ts.net:9443/");

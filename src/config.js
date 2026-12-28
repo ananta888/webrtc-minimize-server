@@ -58,6 +58,7 @@ const DEFAULTS = Object.freeze({
   pairWorkspaceEnabled: true,
   pairWorkspaceDb: "data/pair-workspaces.sqlite",
   roomDirectoryDb: "",
+  secondBrainRelayEnabled: false,
   roomDirectoryMaxPerOwner: 100,
   roomDirectoryPinned: [],
   activeSpeakerLimit: 5,
@@ -650,6 +651,7 @@ export function loadConfig(env = process.env) {
     ),
     pairWorkspaceDb: String(env.PAIR_WORKSPACE_DB || DEFAULTS.pairWorkspaceDb).trim(),
     roomDirectoryDb: String(env.ROOM_DIRECTORY_DB || DEFAULTS.roomDirectoryDb).trim(),
+    secondBrainRelayEnabled: booleanValue(env.SECOND_BRAIN_RELAY_ENABLED, DEFAULTS.secondBrainRelayEnabled, "SECOND_BRAIN_RELAY_ENABLED"),
     roomDirectoryPinned: parseRoomDirectoryPins(env.ROOM_DIRECTORY_PINNED_JSON),
     roomDirectoryMaxPerOwner: boundedInteger(env.ROOM_DIRECTORY_MAX_PER_OWNER, DEFAULTS.roomDirectoryMaxPerOwner, {
       minimum: 1, maximum: 1_000, name: "ROOM_DIRECTORY_MAX_PER_OWNER",

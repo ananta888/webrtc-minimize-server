@@ -9,6 +9,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { WebSocket, WebSocketServer } from "ws";
 
 import { loadConfig } from "./config.js";
+import {SecondBrainRelay,SecondBrainRelayError,SECOND_BRAIN_WIRE_MAX_BYTES} from "./second-brain-relay.js";
 import { MachineAdmission, machineMessageAllowed } from "./machine-admission.js";
 import { createMachineTrustReload, bindMachineTrustReload } from "./machine-trust-reload.js";
 import { machineIntegrationStatus } from "./machine-integration-status.js";
@@ -149,29 +150,29 @@ function sendJson(response, statusCode, body, extraHeaders = {}) {
   response.end(payload);
 }
 
-function securityHeaders(config, { voskWorker = false, drawio = false, meetShell = false } = {}) {
-  const connectSources = drawio ? ["'self'"] : ["'self'", "ws:", "wss:", "https://raw.githubusercontent.com"];
+function securityHeaders(config, { voskWorker = false, drawio = false, meetShell = false, secondBrainScanner = false } = {}) {
+  const connectSources = drawio || secondBrainScanner ? ["'self'"] : ["'self'", "ws:", "wss:", "https://raw.githubusercontent.com"];
   if (voskWorker) connectSources.push("blob:");
-  if (!drawio && config.oidcIssuer) connectSources.push(new URL(config.oidcIssuer).origin);
+  if (!drawio && !secondBrainScanner && config.oidcIssuer) connectSources.push(new URL(config.oidcIssuer).origin);
   return {
     "content-security-policy": [
       "default-src 'self'",
       `connect-src ${connectSources.join(" ")}`,
       `script-src 'self' 'wasm-unsafe-eval'${voskWorker || drawio ? " 'unsafe-eval'" : ""}`,
-      "style-src 'self' 'unsafe-inline'",
-      "worker-src 'self' blob:",
-      drawio ? "img-src 'self' data: blob:" : "img-src 'self' data:",
+      secondBrainScanner ? "style-src 'self'" : "style-src 'self' 'unsafe-inline'",
+      secondBrainScanner ? "worker-src 'self'" : "worker-src 'self' blob:",
+      drawio || secondBrainScanner ? "img-src 'self' data: blob:" : "img-src 'self' data:",
       "media-src 'self' blob:",
       "object-src 'none'",
       ...(meetShell && !drawio ? ["frame-src 'self' https://*.ts.net:9443/embedded.html"] : []),
       "base-uri 'none'",
-      drawio ? "frame-ancestors 'self'" : "frame-ancestors 'none'",
-      "form-action 'self'",
+      drawio || secondBrainScanner ? "frame-ancestors 'self'" : "frame-ancestors 'none'",
+      secondBrainScanner ? "form-action 'none'" : "form-action 'self'",
     ].join("; "),
-    "permissions-policy": "camera=(self), microphone=(self), display-capture=(self)",
+    "permissions-policy": secondBrainScanner ? "camera=(self), microphone=(), display-capture=()" : "camera=(self), microphone=(self), display-capture=(self)",
     "referrer-policy": "no-referrer",
     "x-content-type-options": "nosniff",
-    "x-frame-options": drawio ? "SAMEORIGIN" : "DENY",
+    "x-frame-options": drawio || secondBrainScanner ? "SAMEORIGIN" : "DENY",
   };
 }
 
@@ -286,7 +287,7 @@ function publicRuntimeConfig(config, services = {}) {
   };
 }
 
-async function serveStatic(request, response, pathname, config, publicDir, { drawio = false } = {}) {
+async function serveStatic(request, response, pathname, config, publicDir, { drawio = false, secondBrainScanner = false } = {}) {
   let requestedPath;
   try {
     requestedPath = decodeURIComponent(pathname === "/" ? "/index.html" : pathname);
@@ -316,7 +317,7 @@ async function serveStatic(request, response, pathname, config, publicDir, { dra
       "content-type": MIME_TYPES.get(path.extname(absolutePath)) || "application/octet-stream",
       "content-length": content.length,
       "cache-control": requestedPath === "/index.html" ? "no-cache" : "public, max-age=300",
-      ...securityHeaders(config, { voskWorker: requestedPath === "/assets/vosk-worker.js", drawio, meetShell: requestedPath === "/index.html" }),
+      ...securityHeaders(config, { voskWorker: requestedPath === "/assets/vosk-worker.js", drawio, secondBrainScanner, meetShell: !secondBrainScanner && requestedPath === "/index.html" }),
     });
     response.end(content);
   } catch (error) {
@@ -402,6 +403,7 @@ function stopProgramForPrincipal(broadcastRuntime, principal, programId) {
 }
 
 function errorStatus(error) {
+  if(error instanceof SecondBrainRelayError)return error.status;
   if (error instanceof NativeSourceSceneError) return error.status;
   if (error instanceof NativeSourceAudioError) return error.status;
   if (error instanceof BroadcastSourceRequestError) return error.status;
@@ -471,6 +473,46 @@ function createHttpHandler(config, registry, services) {
   return async (request, response) => {
     try {
       const url = new URL(request.url, "http://localhost");
+      if (url.pathname.startsWith("/api/second-brain/")) {
+        const relay=services.secondBrainRelay;
+        if(!relay||url.search)throw new SecondBrainRelayError("second_brain_relay_unavailable",404);
+        if(!requestOriginAllowed(request,config))throw new SecondBrainRelayError("origin_denied",403);
+        const method=request.method;
+        const bridge=url.pathname.match(/^\/api\/second-brain\/bridge\/(enroll|poll|result)$/);
+        if(bridge){
+          // Bridge never executes browser requests or accepts cross-origin web calls.
+          if(method!=="POST"||request.headers.origin)throw new SecondBrainRelayError("second_brain_bridge_unauthorized",403);
+          const secret=bearerToken(request.headers.authorization);
+          if(bridge[1]!=="enroll")relay.authorizeBridge(secret);
+          const release=bridge[1]==="result"?relay.beginBridgeUpload(secret):()=>{};
+          try{
+            const input=await readJsonBody(request,bridge[1]==="result"?SECOND_BRAIN_WIRE_MAX_BYTES:4096);
+            if(bridge[1]==="poll")assertAllowedKeys(input,new Set());
+            const result=bridge[1]==="enroll"?relay.enrollBridge(input):bridge[1]==="poll"?relay.poll(secret):relay.result(secret,input);
+            sendJson(response,200,result,securityHeaders(config));return;
+          }finally{release()}
+        }
+        const match=url.pathname.match(/^\/api\/second-brain\/rooms\/(room-[a-f0-9]{18})\/(connection|enrollment|disconnect|requests)(?:\/([A-Za-z0-9_-]{22})(?:\/(ack|cancel))?)?$/);
+        if(!match)throw new SecondBrainRelayError("not_found",404);
+        const identity=await authenticateRequest(request,config,oidcVerifier);
+        if(!identity)throw new AuthenticationError("authentication_required");
+        const principal=principalFor(identity),[,room,operation,id,ack]=match;
+        let result,status=200;
+        if(method==="GET"&&operation==="connection"&&!id)result=relay.connection(room,principal);
+        else if(method==="POST"&&!id&&(operation==="enrollment"||operation==="disconnect")){
+          assertAllowedKeys(await readJsonBody(request,128),new Set());
+          result=operation==="enrollment"?relay.enrollment(room,principal):relay.revoke(room,principal);
+        }else if(method==="POST"&&operation==="requests"&&!id){
+          // Reject non-owner before reading an encrypted upload.
+          const release=relay.beginUpload(room,principal);
+          try{result=relay.submit(room,principal,await readJsonBody(request,SECOND_BRAIN_WIRE_MAX_BYTES));status=202}
+          finally{release()}
+        }else if(method==="GET"&&operation==="requests"&&id&&!ack)result=relay.request(room,principal,id);
+        else if(method==="POST"&&operation==="requests"&&id&&ack){
+          assertAllowedKeys(await readJsonBody(request,128),new Set());result=ack==="ack"?relay.acknowledge(room,principal,id):relay.cancel(room,principal,id);
+        }else throw new SecondBrainRelayError("method_not_allowed",405);
+        sendJson(response,status,result,securityHeaders(config));return;
+      }
       if (url.pathname === "/api/broadcasts/metrics") {
         const result = await services.broadcastMetricsHttp.read(request, url);
         response.writeHead(result.status, { ...securityHeaders(config), ...result.headers });
@@ -1512,6 +1554,7 @@ function createHttpHandler(config, registry, services) {
         const input = await readJsonBody(request);
         assertAllowedKeys(input, ROOM_UPDATE_FIELDS);
         directory.update(roomMatch[1], principalFor(identity), input);
+        if(input.visibility==="public")services.secondBrainRelay?.revokeRoom(roomMatch[1]);
         if (input.visibility === "private") for (const candidate of registry.members(roomMatch[1])) {
           try {
             directory.authorizeJoin(roomMatch[1], candidate.authenticated ? candidate.principal : "", { mode: candidate.mode, machine: candidate.machine });
@@ -1783,6 +1826,14 @@ function createHttpHandler(config, registry, services) {
           ...securityHeaders(config),
         });
         return;
+      }
+      if(url.pathname==="/second-brain"||url.pathname.startsWith("/second-brain/")){
+        if(!services.secondBrainRelay)throw new SecondBrainRelayError("second_brain_relay_unavailable",404);
+        const scannerPath=url.pathname.slice("/second-brain".length)||"/";
+        if(scannerPath!=="/"&&!/^\/(?:[a-zA-Z0-9._-]+|ocr\/[a-zA-Z0-9._-]+)$/.test(scannerPath))throw new SecondBrainRelayError("not_found",404);
+        // Only packaged static assets, no static vault, generic fallback or arbitrary path.
+        if(!new Set(["/","/index.html","/relay-client.js","/app.js","/ocr.js","/camera.js","/geometry.js","/style.css","/release.json","/sw.js","/manifest.webmanifest","/icon192.png","/icon512.png","/ocr/tesseract.min.js","/ocr/worker.min.js","/ocr/tesseract-core-lstm.wasm.js","/ocr/tesseract-core-simd-lstm.wasm.js","/ocr/deu.traineddata.gz","/ocr/eng.traineddata.gz","/ocr/LICENSE-deu.txt","/ocr/LICENSE-eng.txt","/ocr/LICENSE-tesseract-core.txt","/ocr/LICENSE-tesseract-js.md","/ocr/SHA256SUMS"]).has(scannerPath))throw new SecondBrainRelayError("not_found",404);
+        await serveStatic(request,response,scannerPath,config,path.join(publicDir,"second-brain"),{secondBrainScanner:true});return;
       }
       if (url.pathname === "/drawio" || url.pathname.startsWith("/drawio/")) {
         const drawioPath = url.pathname.slice("/drawio".length) || "/";
@@ -3109,6 +3160,12 @@ export function createAppServer(options = {}) {
     filename: config.roomDirectoryDb,
     pinned: config.roomDirectoryPinned,
   });
+  if(config.secondBrainRelayEnabled&&config.authMode!=="required")throw new Error("SECOND_BRAIN_RELAY_ENABLED requires required OIDC");
+  if(config.secondBrainRelayEnabled&&!config.roomDirectoryDb)throw new Error("SECOND_BRAIN_RELAY_ENABLED requires ROOM_DIRECTORY_DB");
+  const secondBrainRelay=config.secondBrainRelayEnabled?new SecondBrainRelay({
+    filename:config.roomDirectoryDb===":memory:"?":memory:":config.roomDirectoryDb+".second-brain.sqlite",
+    isPrivateOwner:(room,principal)=>directory.list({principal}).ownRooms.some(r=>r.roomId===room&&r.visibility==="private"&&r.owned)
+  }):null;
   const oidcVerifier = options.oidcVerifier || createOidcVerifier(config);
   const machineAdmission = new MachineAdmission({ publicKey: config.machineHubPublicKey, issuer: config.machineHubIssuer,
     allowedCapabilities: config.machineAllowedCapabilities, trustProfile: config.machineHubTrustProfile });
@@ -3277,6 +3334,7 @@ export function createAppServer(options = {}) {
   const broadcastMetricsHttp = new BroadcastMetricsHttp({ config, metrics: broadcastMetrics, verifier: oidcVerifier });
   const meetMetricsHttp = new MeetMetricsHttp({ config, metrics: meetObservability, verifier: oidcVerifier });
   const services = {
+    secondBrainRelay,
     nativeCapacityPreviewGuard,
     nativeSourceLabels: new NativeSourceLabels(),
     broadcastPlaybackObservation: new BroadcastPlaybackObservation(),
@@ -3321,6 +3379,7 @@ export function createAppServer(options = {}) {
   };
   const server = applyHttpKeepAlive(http.createServer(createHttpHandler(config, registry, services)), config);
   server.on("close", () => {
+    secondBrainRelay?.close();
     broadcastMetrics.destroy();
     meetObservability.destroy();
     broadcastUsageLedger.destroy();

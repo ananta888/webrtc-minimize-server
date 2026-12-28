@@ -15,7 +15,9 @@
             "outputPath": "dist",
             "index": "frontend/src/index.html",
             "browser": "frontend/src/main.ts",
-            "polyfills": ["zone.js"],
+            "polyfills": [
+              "zone.js"
+            ],
             "tsConfig": "frontend/tsconfig.app.json",
             "styles": [
               "frontend/src/styles.css",
@@ -32,6 +34,11 @@
                 "glob": "**/*",
                 "input": "node_modules/bpmn-js/dist/assets",
                 "output": "/assets/bpmn"
+              },
+              {
+                "glob": "**/*",
+                "input": "frontend/second-brain",
+                "output": "/second-brain/"
               }
             ]
           },
@@ -46,8 +53,16 @@
                 "fonts": true
               },
               "budgets": [
-                { "type": "initial", "maximumWarning": "1.8MB", "maximumError": "2.0MB" },
-                { "type": "anyComponentStyle", "maximumWarning": "12kB", "maximumError": "20kB" }
+                {
+                  "type": "initial",
+                  "maximumWarning": "1.8MB",
+                  "maximumError": "2.0MB"
+                },
+                {
+                  "type": "anyComponentStyle",
+                  "maximumWarning": "12kB",
+                  "maximumError": "20kB"
+                }
               ],
               "outputHashing": "all"
             },

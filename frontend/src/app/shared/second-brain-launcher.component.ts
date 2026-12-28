@@ -1,6 +1,7 @@
 import {ChangeDetectionStrategy,Component,effect,input,signal,computed,inject,untracked} from "@angular/core";
 import {DomSanitizer} from "@angular/platform-browser";
 import type {RoomSummary} from "../rooms/room-directory.service";
+import {OidcAuthService} from "../auth/oidc-auth.service";
 
 /** Only a deliberately configured root URL on the user's own tailnet.
  * Never send HTTP requests, account information or room state from Meet. */
@@ -35,7 +36,27 @@ export function privateEmbeddedUrl(raw:string):string|null{
       </select>
       @if(!privateRooms().length){<p>Erstelle unter „Räume“ zuerst deinen eigenen privaten Raum. Eingeladene und öffentliche Räume erhalten keinen Zugriff auf deine private Ablage.</p>}
       @if(selectedRoom()){
-        <p>Gewählter Raum: <strong>{{selectedRoom()?.title}}</strong>. Die Verbindung gilt nur für dich auf diesem Browser, nicht für andere Raumteilnehmer.</p>
+        <p>Gewählter Raum: <strong>{{selectedRoom()?.title}}</strong>. Andere Raumteilnehmer erhalten keinen Zugriff.</p>
+        <section class="card">
+          <h2>Direkt über Meet – ohne Tailscale</h2>
+          <p>Dokumente, Kamera und OCR über diese Website. Die private Framework-Bridge verbindet sich ausgehend und übermittelt verschlüsselte Daten. Bei ausgeschaltetem Framework kannst du weiterhin fotografieren und lokal ablegen.</p>
+          <p aria-live="polite">{{relayNotice()}}</p>
+          @if(relayAvailable()){
+            <div class="actions">
+              @if(!relayConnected()){<button type="button" (click)="createEnrollment()" [disabled]="relayBusy()">Framework koppeln</button>}
+              @else{<button type="button" (click)="revokeRelay()" [disabled]="relayBusy()">Framework entkoppeln</button>}
+              <button type="button" (click)="refreshRelay()" [disabled]="relayBusy()">Verbindung aktualisieren</button>
+              @if(meetFrame()){<button type="button" (click)="closeMeetFrame()">Beleglabor schließen</button>}
+              @else{<button class="primary" type="button" (click)="openMeetFrame()">Beleglabor hier öffnen</button>}
+            </div>
+            @if(relayCode()){
+              <label for="sb-enrollment">Einmaliger Kopplungscode (10 Minuten)</label>
+              <input id="sb-enrollment" readonly autocomplete="off" [value]="relayCode()">
+              <small>Gib diesen Code nur in deiner privaten Framework-Bridge ein. Niemandem weitergeben. Danach Verbindung aktualisieren.</small>
+            }
+          }
+        </section>
+        <details class="card"><summary>Alternative Verbindung über Tailscale</summary>
         <label for="sb-room-url">Private Second-Brain-Adresse</label>
         <input id="sb-room-url" type="url" autocomplete="off" spellcheck="false" maxlength="240" placeholder="https://gerät.tailnet.ts.net:9443/" [value]="roomInput()" (input)="roomInput.set($any($event.target).value)">
         @if(capture()&&embeddedCandidate(capture()!)){<button type="button" (click)="useSavedAddress()">Gespeicherte Kamera-Adresse verwenden</button>}
@@ -52,9 +73,15 @@ export function privateEmbeddedUrl(raw:string):string|null{
             <a class="action" [href]="binding()!" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Briefkamera separat öffnen ↗</a>
           </div>
         }
-        <small aria-live="polite">{{roomNote()}}</small>
+        <small aria-live="polite">{{roomNote()}}</small></details>
       }
     </div>
+    @if(meetFrame();as source){
+      <section class="embedded" aria-label="Meet Beleglabor">
+        <iframe title="Meet Second-Brain-Beleglabor" [src]="source" sandbox="allow-scripts allow-same-origin allow-downloads" referrerpolicy="no-referrer" allow="camera"></iframe>
+        <small>Diese First-Party-Ansicht wird von Meet bereitgestellt. Dokumente gehen ausschließlich als Chiffretext durch den Relay-Dienst; Kamera erst nach deinem Klick.</small>
+      </section>
+    }
     @if(frameSource();as source){
       <section class="embedded" aria-label="Eingebettete private Dokumentenverwaltung">
         <iframe title="Private Second-Brain-Dokumentenverwaltung" [src]="source" sandbox="allow-scripts allow-same-origin allow-downloads" referrerpolicy="no-referrer" allow="local-network"></iframe>
@@ -73,7 +100,7 @@ export function privateEmbeddedUrl(raw:string):string|null{
       @if(capture();as target){<p><a class="action" [href]="target" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Private Briefkamera öffnen ↗</a></p>}
       <small aria-live="polite">{{note()}}</small>
     </details>
-    <p class="notice">Meet speichert nur deine Verbindungsadresse pro Ananta-Konto und Raum lokal im Browser. Keine Dokumente, keine Anmeldungstokens oder Schlüssel werden über Meet, Raumchat oder Pair übertragen. Es werden keine Zugriffe im Hintergrund gestartet. Die tatsächliche Verbindung, Synchronisation und Entsperrung erfolgen in deiner privaten Instanz.</p>
+    <p class="notice">Meet speichert die Verbindung pro privatem Raum und Konto. Die Dokumentinhalte sind während der Relay-Übertragung Ende-zu-Ende verschlüsselt, nie Teil eines Raumchats oder Pair. Scan-Warteschlangen bleiben nach Konto und Raum getrennt auf diesem Browser, bis das Framework den signierten Importbeleg bestätigt.</p>
   </section>`,
   styles:[`.sb{width:min(100%,1150px);margin:1rem auto;padding:1rem;box-sizing:border-box;overflow-wrap:anywhere;min-width:0}.sb h1{font-size:clamp(1.7rem,4vw,2.4rem);margin:.3rem 0}.sb h2{font-size:1.15rem;margin:.5rem 0}.card{padding:1rem;margin:1rem 0;border:1px solid currentColor;border-radius:.75rem}.sb input,.sb select{box-sizing:border-box;width:100%;margin:.5rem 0;min-height:44px;padding:.65rem;border-radius:.5rem;font:inherit;color:inherit;background:inherit}.actions{display:flex;flex-wrap:wrap;gap:.5rem}.sb button,.action{display:inline-flex;align-items:center;min-height:44px;border:1px solid currentColor;padding:.55rem .8rem;border-radius:.5rem;font:inherit;color:inherit;background:transparent;vertical-align:middle}.sb button:disabled{opacity:.5}.sb small{display:block;line-height:1.5}.notice{font-size:.92rem;line-height:1.55}.eyebrow{text-transform:uppercase;letter-spacing:.08em}.embedded{min-width:0}.embedded iframe{display:block;width:100%;min-height:70vh;height:clamp(600px,80vh,1000px);border:1px solid currentColor;border-radius:.5rem;box-sizing:border-box}.sb summary{cursor:pointer;min-height:44px;display:flex;align-items:center}.sb button.primary{font-weight:700}`]
 })
@@ -84,6 +111,7 @@ export class SecondBrainLauncherComponent{
   readonly privateRooms=computed(()=>this.rooms().filter(r=>r.owned&&r.visibility==="private"&&/^room-[a-f0-9]{18}$/u.test(r.roomId)));
   readonly selectedRoomId=signal("");
   readonly selectedRoom=computed(()=>this.privateRooms().find(r=>r.roomId===this.selectedRoomId())||null);
+  readonly privateRoomId=computed(()=>this.selectedRoom()?.roomId||"");
   readonly captureInput=signal("");
   readonly capture=signal<string|null>(null);
   readonly note=signal("");
@@ -95,10 +123,22 @@ export class SecondBrainLauncherComponent{
   readonly roomCandidate=computed(()=>privateEmbeddedUrl(this.roomInput().trim())?privateCaptureUrl(this.roomInput().trim()):null);
   readonly embeddedCandidate=privateEmbeddedUrl;
   private readonly sanitizer=inject(DomSanitizer);
+  private readonly auth=inject(OidcAuthService);
+  readonly relayAvailable=signal(false);
+  readonly relayConnected=signal(false);
+  readonly relayNotice=signal("Verbindung noch nicht ausgewählt.");
+  readonly relayBusy=signal(false);
+  readonly relayCode=signal("");
+  private readonly relayOpened=signal<{identity:string;room:string}|null>(null);
+  readonly meetFrame=computed(()=>{
+    const opened=this.relayOpened(),roomId=this.privateRoomId();
+    if(!opened||!roomId||opened.identity!==this.identityKey()||opened.room!==roomId)return null;
+    return this.sanitizer.bypassSecurityTrustResourceUrl("/second-brain/?room="+encodeURIComponent(roomId));
+  });
   private readonly opened=signal<{identity:string;room:string;url:string}|null>(null);
   readonly frameSource=computed(()=>{
-    const opened=this.opened(),room=this.selectedRoom(),bound=this.binding();
-    if(!opened||!room||!bound||opened.identity!==this.identityKey()||opened.room!==room.roomId||opened.url!==privateEmbeddedUrl(bound))return null;
+    const opened=this.opened(),roomId=this.privateRoomId(),bound=this.binding();
+    if(!opened||!roomId||!bound||opened.identity!==this.identityKey()||opened.room!==roomId||opened.url!==privateEmbeddedUrl(bound))return null;
     return this.sanitizer.bypassSecurityTrustResourceUrl(opened.url);
   });
   private seenIdentity="";
@@ -135,12 +175,34 @@ export class SecondBrainLauncherComponent{
     const raw=room?this.read(this.roomKey(room)):null;
     const bound=raw&&privateEmbeddedUrl(raw)?privateCaptureUrl(raw):null;
     this.binding.set(bound);this.roomInput.set(bound||"");this.roomNote.set("");
+    this.closeMeetFrame();this.relayCode.set("");this.relayConnected.set(false);this.relayAvailable.set(false);this.relayBusy.set(false);this.relayNotice.set("Verbindung wird geprüft.");
+    if(room)void this.refreshRelay();
   }
   chooseRoom(room:string){
     if(room&&!this.privateRooms().some(r=>r.roomId===room))return;
     if(!this.identityKey())return;
     this.write(this.selectionKey(),room||null);this.activate(room);
   }
+  private async relayRequest(operation:string,body?:Record<string,unknown>){
+    const room=this.selectedRoom(),identity=this.identityKey();if(!room||!identity)return null;
+    const token=this.auth.accessToken();if(!token)return null;
+    this.relayBusy.set(true);
+    try{
+      const response=await fetch("/api/second-brain/rooms/"+room.roomId+"/"+operation,{
+        method:body===undefined?"GET":"POST",headers:{Authorization:"Bearer "+token,...(body===undefined?{}:{"Content-Type":"application/json"})},
+        ...(body===undefined?{}:{body:JSON.stringify(body)}),credentials:"omit",cache:"no-store"
+      });
+      if(this.identityKey()!==identity||this.selectedRoom()?.roomId!==room.roomId)return null;
+      if(!response.ok){this.relayAvailable.set(false);this.relayNotice.set(response.status===404?"Direkte Meet-Verbindung noch nicht bereit.":"Verbindung gerade nicht verfügbar.");return null}
+      return await response.json();
+    }catch{if(this.identityKey()===identity&&this.selectedRoom()?.roomId===room.roomId)this.relayNotice.set("Verbindung gerade nicht erreichbar.");return null}
+    finally{if(this.identityKey()===identity&&this.selectedRoom()?.roomId===room.roomId)this.relayBusy.set(false)}
+  }
+  async refreshRelay(){const result=await this.relayRequest("connection");if(result){this.relayAvailable.set(true);this.relayConnected.set(result.connected===true);if(result.connected)this.relayCode.set("");this.relayNotice.set(result.connected?(result.online?"Framework verbunden.":"Framework gekoppelt, gerade offline. Scans können lokal vorgemerkt werden."):"Noch kein Framework gekoppelt. Beleglabor kann trotzdem zum Scannen geöffnet werden.");}}
+  async createEnrollment(){const result=await this.relayRequest("enrollment",{});if(result&&typeof result.code==="string")this.relayCode.set(result.code)}
+  async revokeRelay(){if(!confirm("Diese private Framework-Kopplung entfernen? Deine bereits gespeicherten Scans bleiben auf diesem Browser."))return;const result=await this.relayRequest("disconnect",{});if(result){this.closeMeetFrame();await this.refreshRelay()}}
+  openMeetFrame(){const room=this.selectedRoom();if(room&&this.relayAvailable()){this.hide();this.relayOpened.set({identity:this.identityKey(),room:room.roomId})}}
+  closeMeetFrame(){this.relayOpened.set(null)}
   useSavedAddress(){const address=this.capture();if(address&&privateEmbeddedUrl(address))this.roomInput.set(address)}
   bind(){
     const room=this.selectedRoom(),valid=this.roomCandidate();
@@ -158,7 +220,7 @@ export class SecondBrainLauncherComponent{
     const room=this.selectedRoom(),bound=this.binding(),identity=this.identityKey();
     const url=bound?privateEmbeddedUrl(bound):null;
     if(room&&url&&identity){
-      this.opened.set({identity,room:room.roomId,url});
+      this.closeMeetFrame();this.opened.set({identity,room:room.roomId,url});
       void this.checkNetworkPermission(identity,room.roomId,url);
     }
   }
