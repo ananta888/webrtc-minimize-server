@@ -149,7 +149,7 @@ function sendJson(response, statusCode, body, extraHeaders = {}) {
   response.end(payload);
 }
 
-function securityHeaders(config, { voskWorker = false, drawio = false } = {}) {
+function securityHeaders(config, { voskWorker = false, drawio = false, meetShell = false } = {}) {
   const connectSources = drawio ? ["'self'"] : ["'self'", "ws:", "wss:", "https://raw.githubusercontent.com"];
   if (voskWorker) connectSources.push("blob:");
   if (!drawio && config.oidcIssuer) connectSources.push(new URL(config.oidcIssuer).origin);
@@ -163,6 +163,7 @@ function securityHeaders(config, { voskWorker = false, drawio = false } = {}) {
       drawio ? "img-src 'self' data: blob:" : "img-src 'self' data:",
       "media-src 'self' blob:",
       "object-src 'none'",
+      ...(meetShell && !drawio ? ["frame-src 'self' https://*.ts.net:9443/embedded.html"] : []),
       "base-uri 'none'",
       drawio ? "frame-ancestors 'self'" : "frame-ancestors 'none'",
       "form-action 'self'",
@@ -315,7 +316,7 @@ async function serveStatic(request, response, pathname, config, publicDir, { dra
       "content-type": MIME_TYPES.get(path.extname(absolutePath)) || "application/octet-stream",
       "content-length": content.length,
       "cache-control": requestedPath === "/index.html" ? "no-cache" : "public, max-age=300",
-      ...securityHeaders(config, { voskWorker: requestedPath === "/assets/vosk-worker.js", drawio }),
+      ...securityHeaders(config, { voskWorker: requestedPath === "/assets/vosk-worker.js", drawio, meetShell: requestedPath === "/index.html" }),
     });
     response.end(content);
   } catch (error) {

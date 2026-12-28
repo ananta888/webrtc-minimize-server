@@ -1,4 +1,6 @@
-import {ChangeDetectionStrategy,Component,effect,input,signal,computed} from "@angular/core";
+import {ChangeDetectionStrategy,Component,effect,input,signal,computed,inject,untracked} from "@angular/core";
+import {DomSanitizer} from "@angular/platform-browser";
+import type {RoomSummary} from "../rooms/room-directory.service";
 
 /** Only a deliberately configured root URL on the user's own tailnet.
  * Never send HTTP requests, account information or room state from Meet. */
@@ -12,49 +14,158 @@ export function privateCaptureUrl(raw:string):string|null{
     return url.origin+"/";
   }catch{return null}
 }
+/** Embedded access uses exactly the dedicated protected port and a fixed page. */
+export function privateEmbeddedUrl(raw:string):string|null{
+  const valid=privateCaptureUrl(raw);
+  if(!valid || new URL(valid).port!=="9443")return null;
+  return new URL("/embedded.html",valid).href;
+}
 
 @Component({selector:"app-second-brain-launcher",standalone:true,changeDetection:ChangeDetectionStrategy.OnPush,
   template:`<section class="sb" aria-label="Privates Second Brain">
     <p class="eyebrow">Persönlicher Wissensspeicher</p>
     <h1>Second Brain</h1>
-    <p>Ananta, Infinity und Luna greifen über die private Geräteanbindung auf dieselbe lokale Ablage zu. Hier öffnest du deine eigene Instanz, unabhängig vom Meet-Raum.</p>
-    <div class="card"><h2>Am Framework / Windows</h2><p>Öffne die lokale Briefablage, OCR, Suche und Quellen. Die private Anwendung benötigt ggf. ihre eigene lokale Entsperrung.</p>
-      <a class="action" href="http://127.0.0.1:17696/" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Lokales Second Brain öffnen ↗</a></div>
-    <div class="card"><h2>Auf Android / Tailscale</h2><p>Die Kamera-Erfassung verschlüsselt Briefe vor der Ablage. Verwende nur die eigene private HTTPS-Adresse im Tailnet, niemals eine öffentliche Funnel-Freigabe. Der erste Aufruf muss online erfolgen; zwischengespeicherte Briefe können offline weiter erfasst werden, sofern das Gerät die PWA-Daten behalten hat.</p>
+    <p>Dokumente, Briefe und deine drei Agenten direkt in Meet nutzen. Die Verbindung bleibt persönlich, auch wenn du jemanden in deinen Raum einlädst.</p>
+    <div class="card">
+      <h2>Raum und Verbindung wählen</h2>
+      <label for="sb-room">Dein eigener privater Raum</label>
+      <select id="sb-room" [value]="selectedRoomId()" (change)="chooseRoom($any($event.target).value)">
+        <option value="">Raum auswählen</option>
+        @for(room of privateRooms();track room.roomId){<option [value]="room.roomId">{{room.title}}</option>}
+      </select>
+      @if(!privateRooms().length){<p>Erstelle unter „Räume“ zuerst deinen eigenen privaten Raum. Eingeladene und öffentliche Räume erhalten keinen Zugriff auf deine private Ablage.</p>}
+      @if(selectedRoom()){
+        <p>Gewählter Raum: <strong>{{selectedRoom()?.title}}</strong>. Die Verbindung gilt nur für dich auf diesem Browser, nicht für andere Raumteilnehmer.</p>
+        <label for="sb-room-url">Private Second-Brain-Adresse</label>
+        <input id="sb-room-url" type="url" autocomplete="off" spellcheck="false" maxlength="240" placeholder="https://gerät.tailnet.ts.net:9443/" [value]="roomInput()" (input)="roomInput.set($any($event.target).value)">
+        @if(capture()&&embeddedCandidate(capture()!)){<button type="button" (click)="useSavedAddress()">Gespeicherte Kamera-Adresse verwenden</button>}
+        <div class="actions">
+          <button type="button" [disabled]="!roomCandidate()" (click)="bind()">Mit diesem Raum koppeln</button>
+          @if(binding()){<button type="button" (click)="disconnect()">Kopplung entfernen</button>}
+        </div>
+        @if(roomInput()&&!roomCandidate()){<small>Nur die private HTTPS-Wurzeladresse auf ts.net:9443, ohne Pfad, Schlüssel, Query oder Fragment.</small>}
+        @if(binding()){
+          <p>Verbindung gespeichert. Öffne die Dokumentenansicht, um deinen privaten Server direkt zu erreichen.</p>
+          <div class="actions">
+            @if(frameSource()){<button type="button" (click)="hide()">Dokumentenansicht schließen</button>}
+            @else{<button class="primary" type="button" (click)="open()">Dokumente hier öffnen</button>}
+            <a class="action" [href]="binding()!" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Briefkamera separat öffnen ↗</a>
+          </div>
+        }
+        <small aria-live="polite">{{roomNote()}}</small>
+      }
+    </div>
+    @if(frameSource();as source){
+      <section class="embedded" aria-label="Eingebettete private Dokumentenverwaltung">
+        <iframe title="Private Second-Brain-Dokumentenverwaltung" [src]="source" sandbox="allow-scripts allow-same-origin allow-downloads" referrerpolicy="no-referrer"></iframe>
+        <small>Falls die Dokumentenansicht leer bleibt: Tailscale verbinden. Falls der Browser nach Zugriff aufs lokale Netzwerk fragt, erlaube ihn nur für diese Meet-Seite. Alternativ nutze die separate Briefkamera. Meet kann deine Dokumente im eingebetteten Fenster weder lesen noch weitergeben.</small>
+      </section>
+    }
+    <details class="card"><summary>Weitere Verbindungen und lokale Kamera</summary>
+      <h2>Am Framework / Windows</h2><p>Lokale Briefablage, OCR, Suche und Quellen.</p>
+      <a class="action" href="http://127.0.0.1:17696/" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Lokales Second Brain öffnen ↗</a>
+      <h2>Auf Android / Tailscale</h2><p>Nur die eigene private HTTPS-Adresse im Tailnet verwenden, keine öffentliche Funnel-Freigabe.</p>
       <label for="sb-capture-url">Deine private Kamera-Adresse</label>
       <input id="sb-capture-url" type="url" autocomplete="off" spellcheck="false" maxlength="240" placeholder="https://gerät.tailnet.ts.net:9443/" [value]="captureInput()" (input)="captureInput.set($any($event.target).value)">
       <div class="actions"><button type="button" [disabled]="!candidate()" (click)="save()">Auf diesem Browser speichern</button>
       @if(capture()){<button type="button" (click)="clear()">Adresse entfernen</button>}</div>
       @if(captureInput()&&!candidate()){<small>Nur HTTPS-Wurzeladresse eines Tailnet-Geräts (ts.net, Port 443 oder 9443), ohne Schlüssel, Query oder Fragment.</small>}
       @if(capture();as target){<p><a class="action" [href]="target" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Private Briefkamera öffnen ↗</a></p>}
-      <small aria-live="polite">{{note()}}</small></div>
-    <p class="notice">Meet speichert nur die gewählte Startadresse auf diesem Browser. Keine Dokumente, keine Anmeldungstokens oder Schlüssel werden über Meet, Raumchat oder Pair übertragen. Es werden keine Zugriffe im Hintergrund gestartet. Die tatsächliche Verbindung, Synchronisation und Entsperrung erfolgen in deiner privaten Instanz.</p>
+      <small aria-live="polite">{{note()}}</small>
+    </details>
+    <p class="notice">Meet speichert nur deine Verbindungsadresse pro Ananta-Konto und Raum lokal im Browser. Keine Dokumente, keine Anmeldungstokens oder Schlüssel werden über Meet, Raumchat oder Pair übertragen. Es werden keine Zugriffe im Hintergrund gestartet. Die tatsächliche Verbindung, Synchronisation und Entsperrung erfolgen in deiner privaten Instanz.</p>
   </section>`,
-  styles:[`.sb{max-width:760px;margin:1rem auto;padding:1rem;box-sizing:border-box;overflow-wrap:anywhere}.sb h1{font-size:clamp(1.7rem,4vw,2.4rem);margin:.3rem 0}.sb h2{font-size:1.15rem;margin:.25rem 0 .5rem}.card{padding:1rem;margin:1rem 0;border:1px solid currentColor;border-radius:.75rem}.sb input{box-sizing:border-box;width:100%;margin:.5rem 0;min-height:44px;padding:.65rem;border-radius:.5rem;font:inherit}.actions{display:flex;flex-wrap:wrap;gap:.5rem}.sb button,.action{display:inline-flex;align-items:center;min-height:44px;border:1px solid currentColor;padding:.55rem .8rem;border-radius:.5rem;font:inherit;color:inherit;background:transparent;vertical-align:middle}.sb button:disabled{opacity:.5}.sb small{display:block;line-height:1.5}.notice{font-size:.92rem;line-height:1.55}.eyebrow{text-transform:uppercase;letter-spacing:.08em}`]
+  styles:[`.sb{width:min(100%,1150px);margin:1rem auto;padding:1rem;box-sizing:border-box;overflow-wrap:anywhere;min-width:0}.sb h1{font-size:clamp(1.7rem,4vw,2.4rem);margin:.3rem 0}.sb h2{font-size:1.15rem;margin:.5rem 0}.card{padding:1rem;margin:1rem 0;border:1px solid currentColor;border-radius:.75rem}.sb input,.sb select{box-sizing:border-box;width:100%;margin:.5rem 0;min-height:44px;padding:.65rem;border-radius:.5rem;font:inherit;color:inherit;background:inherit}.actions{display:flex;flex-wrap:wrap;gap:.5rem}.sb button,.action{display:inline-flex;align-items:center;min-height:44px;border:1px solid currentColor;padding:.55rem .8rem;border-radius:.5rem;font:inherit;color:inherit;background:transparent;vertical-align:middle}.sb button:disabled{opacity:.5}.sb small{display:block;line-height:1.5}.notice{font-size:.92rem;line-height:1.55}.eyebrow{text-transform:uppercase;letter-spacing:.08em}.embedded{min-width:0}.embedded iframe{display:block;width:100%;min-height:70vh;height:clamp(600px,80vh,1000px);border:1px solid currentColor;border-radius:.5rem;box-sizing:border-box}.sb summary{cursor:pointer;min-height:44px;display:flex;align-items:center}.sb button.primary{font-weight:700}`]
 })
 export class SecondBrainLauncherComponent{
   readonly identityKey=input.required<string>();
+  readonly rooms=input<readonly RoomSummary[]>([]);
+  readonly preferredRoomId=input("");
+  readonly privateRooms=computed(()=>this.rooms().filter(r=>r.owned&&r.visibility==="private"&&/^room-[a-f0-9]{18}$/u.test(r.roomId)));
+  readonly selectedRoomId=signal("");
+  readonly selectedRoom=computed(()=>this.privateRooms().find(r=>r.roomId===this.selectedRoomId())||null);
   readonly captureInput=signal("");
   readonly capture=signal<string|null>(null);
   readonly note=signal("");
   readonly candidate=computed(()=>privateCaptureUrl(this.captureInput().trim()));
+  readonly roomInput=signal("");
+  readonly binding=signal<string|null>(null);
+  readonly roomNote=signal("");
+  readonly roomCandidate=computed(()=>privateEmbeddedUrl(this.roomInput().trim())?privateCaptureUrl(this.roomInput().trim()):null);
+  readonly embeddedCandidate=privateEmbeddedUrl;
+  private readonly sanitizer=inject(DomSanitizer);
+  private readonly opened=signal<{identity:string;room:string;url:string}|null>(null);
+  readonly frameSource=computed(()=>{
+    const opened=this.opened(),room=this.selectedRoom(),bound=this.binding();
+    if(!opened||!room||!bound||opened.identity!==this.identityKey()||opened.room!==room.roomId||opened.url!==privateEmbeddedUrl(bound))return null;
+    return this.sanitizer.bypassSecurityTrustResourceUrl(opened.url);
+  });
+  private seenIdentity="";
+  private seenPreferred="";
+  private loadedRoom="";
   private key(){return "ananta.second-brain.launch.v1:"+this.identityKey();}
+  private selectionKey(){return "ananta.second-brain.selected-room.v1:"+this.identityKey();}
+  private roomKey(room:string){return "ananta.second-brain.room.v1:"+JSON.stringify([this.identityKey(),room]);}
+  private read(key:string):string|null{try{return localStorage.getItem(key)}catch{return null}}
+  private write(key:string,value:string|null):boolean{try{if(value===null)localStorage.removeItem(key);else localStorage.setItem(key,value);return true}catch{return false}}
   constructor(){
     effect(()=>{
-      const k=this.key();let stored:string|null=null;
-      try{stored=privateCaptureUrl(localStorage.getItem(k)||"")}catch{}
-      this.capture.set(stored);this.captureInput.set(stored||"");this.note.set("");
+      const identity=this.identityKey(),rooms=this.privateRooms(),preferred=this.preferredRoomId();
+      untracked(()=>{
+        const accountChanged=identity!==this.seenIdentity;
+        if(accountChanged){
+          this.seenIdentity=identity;this.seenPreferred="";
+          const stored=identity?privateCaptureUrl(this.read(this.key())||""):null;
+          this.capture.set(stored);this.captureInput.set(stored||"");this.note.set("");
+          this.selectedRoomId.set("");this.loadedRoom="";this.hide();
+        }
+        const valid=(id:string)=>identity&&rooms.some(r=>r.roomId===id);
+        const selected=this.selectedRoomId();
+        let next=valid(selected)?selected:"";
+        if(preferred!==this.seenPreferred&&valid(preferred))next=preferred;
+        else if(!next){const prior=this.read(this.selectionKey())||"";if(valid(prior))next=prior;}
+        if(!preferred||valid(preferred))this.seenPreferred=preferred;
+        if(next!==this.loadedRoom||accountChanged){this.activate(next);}
+      });
     })
   }
+  private activate(room:string){
+    this.hide();this.selectedRoomId.set(room);this.loadedRoom=room;
+    const raw=room?this.read(this.roomKey(room)):null;
+    const bound=raw&&privateEmbeddedUrl(raw)?privateCaptureUrl(raw):null;
+    this.binding.set(bound);this.roomInput.set(bound||"");this.roomNote.set("");
+  }
+  chooseRoom(room:string){
+    if(room&&!this.privateRooms().some(r=>r.roomId===room))return;
+    if(!this.identityKey())return;
+    this.write(this.selectionKey(),room||null);this.activate(room);
+  }
+  useSavedAddress(){const address=this.capture();if(address&&privateEmbeddedUrl(address))this.roomInput.set(address)}
+  bind(){
+    const room=this.selectedRoom(),valid=this.roomCandidate();
+    if(!room||!valid||!this.identityKey())return;
+    this.hide();this.binding.set(valid);this.roomInput.set(valid);
+    const persisted=this.write(this.roomKey(room.roomId),valid);
+    this.write(this.selectionKey(),room.roomId);
+    this.roomNote.set(persisted?"Gekoppelt. Noch keine Verbindung aufgebaut.":"Nur für diese Ansicht gekoppelt; Browser-Speicherung ist nicht verfügbar.");
+  }
+  disconnect(){
+    const room=this.selectedRoom();if(!room)return;
+    this.hide();this.write(this.roomKey(room.roomId),null);this.binding.set(null);this.roomInput.set("");this.roomNote.set("Kopplung entfernt.");
+  }
+  open(){
+    const room=this.selectedRoom(),bound=this.binding(),identity=this.identityKey();
+    const url=bound?privateEmbeddedUrl(bound):null;
+    if(room&&url&&identity)this.opened.set({identity,room:room.roomId,url});
+  }
+  hide(){this.opened.set(null)}
   save(){
     const valid=this.candidate();
     if(!valid||!this.identityKey())return;
-    try{localStorage.setItem(this.key(),valid);this.note.set("Adresse nur in diesem Browser gespeichert. Nicht auf Erreichbarkeit geprüft.")}
-    catch{this.note.set("Nur für diese Ansicht gesetzt; Browser-Speicherung ist nicht verfügbar.")}
+    this.note.set(this.write(this.key(),valid)?"Adresse nur in diesem Browser gespeichert. Nicht auf Erreichbarkeit geprüft.":"Nur für diese Ansicht gesetzt; Browser-Speicherung ist nicht verfügbar.");
     this.capture.set(valid);this.captureInput.set(valid);
   }
   clear(){
-    try{localStorage.removeItem(this.key())}catch{}
-    this.capture.set(null);this.captureInput.set("");this.note.set("Adresse entfernt.");
+    this.write(this.key(),null);this.capture.set(null);this.captureInput.set("");this.note.set("Adresse entfernt.");
   }
 }

@@ -615,7 +615,7 @@
       }
       @if (activeSection() === 'second-brain') {
         @if (auth.authenticated()) {
-          <app-second-brain-launcher [identityKey]="auth.claims()?.['iss'] + '|' + auth.claims()?.['sub']" />
+          <app-second-brain-launcher [identityKey]="auth.claims()?.['iss'] + '|' + auth.claims()?.['sub']" [rooms]="directory.ownRooms()" [preferredRoomId]="currentRoom()?.roomId || ''" />
         } @else {
           <section class="surface"><h2>Privates Second Brain</h2><p>Deine persönliche Briefablage ist unabhängig von Meet-Räumen. Melde dich an, um den privaten Gerätezugang zu konfigurieren.</p>
             <button type="button" class="button primary" [disabled]="auth.busy() || !auth.authorizationReady()" (click)="auth.login('/?section=second-brain')">Mit Ananta-Konto anmelden</button>
