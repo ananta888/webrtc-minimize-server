@@ -85,4 +85,30 @@ test("private room relay real OIDC, one-time enrollment, opaque authenticated E2
  assert.equal((await req("POST",bridge+"poll",secret,{})).status,401);
  assert.equal((await req("PATCH","/api/rooms/"+room,a,{visibility:"private"})).status,200);
  assert.equal((await req("GET",base+"/connection",a)).body.connected,false);
+ // Distinct named associations are not calls/Pair participants; only owner can manage.
+ const room2=(await req("POST","/api/rooms",a,{mode:"room",title:"Synthetic private two",visibility:"private"})).body.roomId;
+ const base2="/api/second-brain/rooms/"+room2;
+ async function bind(base){const e=await req("POST",base+"/enrollment",a,{});assert.equal(e.status,200);const j=await req("POST",bridge+"enroll",null,{code:e.body.code,...keys});assert.equal(j.status,200);return j.body.credential}
+ const old=await bind(base),fresh=await bind(base2);
+ assert.equal((await req("POST",base+"/agents",b,{role:"Ananta",action:"link",managed:true})).status,403);
+ assert.equal((await req("POST",base+"/agents",a,{role:"invalid",action:"link",managed:true})).status,400);
+ assert.equal((await req("POST",base+"/agents",a,{role:"Ananta",action:"link",managed:true})).status,200);
+ assert.equal((await req("POST",base+"/agents",a,{role:"Infinity",action:"link",managed:false})).status,200);
+ assert.deepEqual((await req("GET","/api/second-brain/agents",a)).body.links,{Ananta:room,Infinity:room});
+ assert.deepEqual((await req("GET","/api/second-brain/agents",b)).body.links,{});
+ assert.deepEqual((await req("GET",base+"/connection",a)).body.agents,[{role:"Ananta",state:"framework-online"},{role:"Infinity",state:"framework-online"}]);
+ assert.equal((await req("POST",base2+"/agents",a,{role:"Ananta",action:"link",managed:true})).status,200);
+ assert.equal((await req("POST",bridge+"poll",old,{})).status,200); // Infinity still needs it
+ assert.deepEqual((await req("GET","/api/second-brain/agents",a)).body.links,{Ananta:room2,Infinity:room});
+ const gone=await req("POST",base+"/agents",a,{role:"Infinity",action:"unlink"});assert.equal(gone.body.releasedRoom,room);
+ assert.equal((await req("POST",bridge+"poll",old,{})).status,401);
+ assert.equal((await req("POST",bridge+"poll",fresh,{})).status,200);
+ await stop();await start();
+ assert.deepEqual((await req("GET","/api/second-brain/agents",a)).body.links,{Ananta:room2});
+ assert.deepEqual((await req("GET",base2+"/connection",a)).body.agents,[{role:"Ananta",state:"assigned"}]);
+ // Link to manual bridge does not treat it as native-owned and does not revoke it.
+ const manual=await bind(base);
+ assert.equal((await req("POST",base+"/agents",a,{role:"Luna",action:"link",managed:false})).status,200);
+ assert.equal((await req("POST",base+"/agents",a,{role:"Luna",action:"unlink"})).body.releasedRoom,null);
+ assert.equal((await req("POST",bridge+"poll",manual,{})).status,200);
 });

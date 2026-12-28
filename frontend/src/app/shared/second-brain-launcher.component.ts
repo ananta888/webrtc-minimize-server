@@ -41,6 +41,9 @@ export function privateEmbeddedUrl(raw:string):string|null{
           <h2>Direkt über Meet – ohne Tailscale</h2>
           <p>Dokumente, Kamera und OCR über diese Website. Die private Framework-Bridge verbindet sich ausgehend und übermittelt verschlüsselte Daten. Bei ausgeschaltetem Framework kannst du weiterhin fotografieren und lokal ablegen.</p>
           <p aria-live="polite">{{relayNotice()}}</p>
+          @if(relayAgents().length){<section aria-label="Gekoppelte Schlangen"><h3>Gekoppelte Schlangen</h3><p>Persönliche Second-Brain-Verbindungen. Keine Call- oder Pair-Teilnehmer und keine zusätzlichen Dokumentfreigaben.</p>
+            @for(agent of relayAgents();track agent.role){<div class="actions"><strong>{{agent.role}}</strong><span> {{agent.state==="framework-online"?"zugeordnet · Framework online":"zugeordnet · Framework offline"}}</span><button type="button" [disabled]="relayBusy()" (click)="unlinkAgent(agent.role)">Zuordnung lösen</button></div>}
+          </section>}
           @if(relayAvailable()){
             <div class="actions">
               @if(!relayConnected()){<button type="button" (click)="createEnrollment()" [disabled]="relayBusy()">Framework koppeln</button>}
@@ -127,6 +130,7 @@ export class SecondBrainLauncherComponent{
   readonly relayAvailable=signal(false);
   readonly relayConnected=signal(false);
   readonly relayNotice=signal("Verbindung noch nicht ausgewählt.");
+  readonly relayAgents=signal<{role:string;state:string}[]>([]);
   readonly relayBusy=signal(false);
   readonly relayCode=signal("");
   private readonly relayOpened=signal<{identity:string;room:string}|null>(null);
@@ -150,6 +154,12 @@ export class SecondBrainLauncherComponent{
   private read(key:string):string|null{try{return localStorage.getItem(key)}catch{return null}}
   private write(key:string,value:string|null):boolean{try{if(value===null)localStorage.removeItem(key);else localStorage.setItem(key,value);return true}catch{return false}}
   constructor(){
+    effect(onCleanup=>{
+      const room=this.privateRoomId(),identity=this.identityKey();
+      if(!room||!identity)return;
+      const timer=setInterval(()=>{if(this.privateRoomId()===room&&this.identityKey()===identity&&!this.relayBusy())void this.refreshRelay()},10000);
+      onCleanup(()=>clearInterval(timer));
+    });
     effect(()=>{
       const identity=this.identityKey(),rooms=this.privateRooms(),preferred=this.preferredRoomId();
       untracked(()=>{
@@ -175,7 +185,7 @@ export class SecondBrainLauncherComponent{
     const raw=room?this.read(this.roomKey(room)):null;
     const bound=raw&&privateEmbeddedUrl(raw)?privateCaptureUrl(raw):null;
     this.binding.set(bound);this.roomInput.set(bound||"");this.roomNote.set("");
-    this.closeMeetFrame();this.relayCode.set("");this.relayConnected.set(false);this.relayAvailable.set(false);this.relayBusy.set(false);this.relayNotice.set("Verbindung wird geprüft.");
+    this.closeMeetFrame();this.relayCode.set("");this.relayConnected.set(false);this.relayAgents.set([]);this.relayAvailable.set(false);this.relayBusy.set(false);this.relayNotice.set("Verbindung wird geprüft.");
     if(room)void this.refreshRelay();
   }
   chooseRoom(room:string){
@@ -194,11 +204,12 @@ export class SecondBrainLauncherComponent{
       });
       if(this.identityKey()!==identity||this.selectedRoom()?.roomId!==room.roomId)return null;
       if(!response.ok){this.relayAvailable.set(false);this.relayNotice.set(response.status===404?"Direkte Meet-Verbindung noch nicht bereit.":"Verbindung gerade nicht verfügbar.");return null}
-      return await response.json();
+      const value=await response.json();return this.identityKey()===identity&&this.selectedRoom()?.roomId===room.roomId?value:null;
     }catch{if(this.identityKey()===identity&&this.selectedRoom()?.roomId===room.roomId)this.relayNotice.set("Verbindung gerade nicht erreichbar.");return null}
     finally{if(this.identityKey()===identity&&this.selectedRoom()?.roomId===room.roomId)this.relayBusy.set(false)}
   }
-  async refreshRelay(){const result=await this.relayRequest("connection");if(result){this.relayAvailable.set(true);this.relayConnected.set(result.connected===true);if(result.connected)this.relayCode.set("");this.relayNotice.set(result.connected?(result.online?"Framework verbunden.":"Framework gekoppelt, gerade offline. Scans können lokal vorgemerkt werden."):"Noch kein Framework gekoppelt. Beleglabor kann trotzdem zum Scannen geöffnet werden.");}}
+  async refreshRelay(){const result=await this.relayRequest("connection");if(result){this.relayAvailable.set(true);this.relayConnected.set(result.connected===true);this.relayAgents.set(Array.isArray(result.agents)?result.agents.filter((a:{role?:string;state?:string})=>["Ananta","Infinity","Luna"].includes(a.role||"")&&["framework-online","assigned"].includes(a.state||"")):[]);if(result.connected)this.relayCode.set("");this.relayNotice.set(result.connected?(result.online?"Framework verbunden.":"Framework gekoppelt, gerade offline. Scans können lokal vorgemerkt werden."):"Noch kein Framework gekoppelt. Beleglabor kann trotzdem zum Scannen geöffnet werden.");}}
+  async unlinkAgent(role:string){if(!["Ananta","Infinity","Luna"].includes(role)||!confirm("Zuordnung dieser Schlange zum Raum lösen? Eine automatisch eingerichtete Framework-Verbindung wird nur entfernt, wenn keine weitere Schlange sie benötigt."))return;const result=await this.relayRequest("agents",{role,action:"unlink"});if(result){await this.refreshRelay()}}
   async createEnrollment(){const result=await this.relayRequest("enrollment",{});if(result&&typeof result.code==="string")this.relayCode.set(result.code)}
   async revokeRelay(){if(!confirm("Diese private Framework-Kopplung entfernen? Deine bereits gespeicherten Scans bleiben auf diesem Browser."))return;const result=await this.relayRequest("disconnect",{});if(result){this.closeMeetFrame();await this.refreshRelay()}}
   openMeetFrame(){const room=this.selectedRoom();if(room&&this.relayAvailable()){this.hide();this.relayOpened.set({identity:this.identityKey(),room:room.roomId})}}

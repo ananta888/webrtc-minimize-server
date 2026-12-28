@@ -8,6 +8,7 @@ export const SECOND_BRAIN_WIRE_MAX_BYTES=64*1024*1024;
 const TOKEN=/^[A-Za-z0-9_-]{43}$/;
 const ROOM=/^room-[a-f0-9]{18}$/;
 const ID=/^[A-Za-z0-9_-]{22}$/;
+const AGENTS=new Set(["Ananta","Infinity","Luna"]);
 const digest=x=>crypto.createHash("sha256").update(x).digest("base64url");
 const randomToken=()=>crypto.randomBytes(32).toString("base64url");
 const strict=(value,keys)=>value&&typeof value==="object"&&!Array.isArray(value)&&Object.keys(value).length===keys.length&&keys.every(k=>Object.hasOwn(value,k));
@@ -40,7 +41,11 @@ export class SecondBrainRelay{
       CREATE TABLE IF NOT EXISTS sb_enrollments(
         room_id TEXT PRIMARY KEY, principal TEXT NOT NULL, code_hash TEXT NOT NULL UNIQUE, expires_at INTEGER NOT NULL, created_at INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS sb_replay(
-        room_id TEXT NOT NULL, request_id TEXT NOT NULL, expires_at INTEGER NOT NULL, PRIMARY KEY(room_id,request_id));`);
+        room_id TEXT NOT NULL, request_id TEXT NOT NULL, expires_at INTEGER NOT NULL, PRIMARY KEY(room_id,request_id));
+      CREATE TABLE IF NOT EXISTS sb_agents(
+        principal TEXT NOT NULL, role TEXT NOT NULL, room_id TEXT NOT NULL, PRIMARY KEY(principal,role));
+      CREATE TABLE IF NOT EXISTS sb_native_managed_rooms(
+        room_id TEXT PRIMARY KEY, principal TEXT NOT NULL);`);
     this.#timer=setInterval(()=>this.prune(),5000);this.#timer.unref?.();
   }
   #checkRoom(room,principal){
@@ -66,8 +71,10 @@ export class SecondBrainRelay{
     this.#checkRoom(room,principal);this.prune();
     const row=this.#binding(room);
     const scope=digest(JSON.stringify([principal,room]));
-    if(!row)return {connected:false,online:false,scope};
-    return {scope,connected:true,online:(this.#online.get(row.bridge_id)??-Infinity)>=this.#now()-20_000,bridgeId:row.bridge_id,
+    const names=this.#db.prepare("SELECT role FROM sb_agents WHERE room_id=? AND principal=? ORDER BY role").all(room,principal).map(x=>x.role);
+    if(!row)return {connected:false,online:false,scope,agents:[]};
+    const online=(this.#online.get(row.bridge_id)??-Infinity)>=this.#now()-20_000;
+    return {scope,connected:true,online,agents:names.map(role=>({role,state:online?"framework-online":"assigned"})),bridgeId:row.bridge_id,
       publicKey:JSON.parse(row.public_key),receiptKey:JSON.parse(row.receipt_key)};
   }
   enrollment(room,principal){
@@ -161,12 +168,45 @@ export class SecondBrainRelay{
     assert(job&&job.principal===principal,"second_brain_request_missing",404);
     this.#jobs.delete(room+"|"+id);return {accepted:true};
   }
+  agents(principal){
+    assert(typeof principal==="string"&&principal,"second_brain_owner_required",403);
+    const links={};
+    for(const row of this.#db.prepare("SELECT role,room_id FROM sb_agents WHERE principal=? ORDER BY role").all(principal)){
+      if(AGENTS.has(row.role)&&this.#owner(row.room_id,principal))links[row.role]=row.room_id;
+    }
+    return {links};
+  }
+  #releaseUnusedNative(room,principal){
+    const managed=this.#db.prepare("SELECT 1 FROM sb_native_managed_rooms WHERE room_id=? AND principal=?").get(room,principal);
+    const remaining=this.#db.prepare("SELECT COUNT(*) AS count FROM sb_agents WHERE room_id=? AND principal=?").get(room,principal).count;
+    if(managed&&!remaining){this.revokeRoom(room);return true;}
+    return false;
+  }
+  updateAgent(room,principal,input){
+    this.#checkRoom(room,principal);
+    assert(input&&typeof input==="object"&&!Array.isArray(input)&&AGENTS.has(input.role));
+    assert(input.action==="link"?strict(input,["role","action","managed"])&&typeof input.managed==="boolean":input.action==="unlink"&&strict(input,["role","action"]));
+    const previous=this.#db.prepare("SELECT room_id FROM sb_agents WHERE principal=? AND role=?").get(principal,input.role)?.room_id;
+    if(input.action==="link"){
+      assert(this.#binding(room),"second_brain_not_connected",409);
+      this.#db.prepare("INSERT INTO sb_agents VALUES(?,?,?) ON CONFLICT(principal,role) DO UPDATE SET room_id=excluded.room_id").run(principal,input.role,room);
+      if(input.managed)this.#db.prepare("INSERT OR IGNORE INTO sb_native_managed_rooms VALUES(?,?)").run(room,principal);
+    }else{
+      assert(previous===room,"second_brain_agent_not_linked",404);
+      this.#db.prepare("DELETE FROM sb_agents WHERE principal=? AND role=? AND room_id=?").run(principal,input.role,room);
+    }
+    let releasedRoom=null;
+    if(previous&&(input.action==="unlink"||previous!==room)&&this.#releaseUnusedNative(previous,principal))releasedRoom=previous;
+    return {...this.agents(principal),releasedRoom};
+  }
   revoke(room,principal){this.#checkRoom(room,principal);this.revokeRoom(room);return {connected:false}}
   revokeRoom(room){
     const row=this.#binding(room);
     if(row)this.#online.delete(row.bridge_id);
     this.#db.prepare("DELETE FROM sb_bindings WHERE room_id=?").run(room);
     this.#db.prepare("DELETE FROM sb_enrollments WHERE room_id=?").run(room);
+    this.#db.prepare("DELETE FROM sb_agents WHERE room_id=?").run(room);
+    this.#db.prepare("DELETE FROM sb_native_managed_rooms WHERE room_id=?").run(room);
     for(const [id,job] of this.#jobs)if(job.room===room)this.#jobs.delete(id);
   }
   close(){clearInterval(this.#timer);this.#jobs.clear();this.#online.clear();this.#uploads.clear();this.#db.close()}

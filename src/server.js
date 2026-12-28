@@ -492,13 +492,19 @@ function createHttpHandler(config, registry, services) {
             sendJson(response,200,result,securityHeaders(config));return;
           }finally{release()}
         }
-        const match=url.pathname.match(/^\/api\/second-brain\/rooms\/(room-[a-f0-9]{18})\/(connection|enrollment|disconnect|requests)(?:\/([A-Za-z0-9_-]{22})(?:\/(ack|cancel))?)?$/);
+        if(method==="GET"&&url.pathname==="/api/second-brain/agents"){
+          const identity=await authenticateRequest(request,config,oidcVerifier);
+          if(!identity)throw new AuthenticationError("authentication_required");
+          sendJson(response,200,relay.agents(principalFor(identity)),securityHeaders(config));return;
+        }
+        const match=url.pathname.match(/^\/api\/second-brain\/rooms\/(room-[a-f0-9]{18})\/(connection|enrollment|disconnect|requests|agents)(?:\/([A-Za-z0-9_-]{22})(?:\/(ack|cancel))?)?$/);
         if(!match)throw new SecondBrainRelayError("not_found",404);
         const identity=await authenticateRequest(request,config,oidcVerifier);
         if(!identity)throw new AuthenticationError("authentication_required");
         const principal=principalFor(identity),[,room,operation,id,ack]=match;
         let result,status=200;
         if(method==="GET"&&operation==="connection"&&!id)result=relay.connection(room,principal);
+        else if(method==="POST"&&!id&&operation==="agents")result=relay.updateAgent(room,principal,await readJsonBody(request,1024));
         else if(method==="POST"&&!id&&(operation==="enrollment"||operation==="disconnect")){
           assertAllowedKeys(await readJsonBody(request,128),new Set());
           result=operation==="enrollment"?relay.enrollment(room,principal):relay.revoke(room,principal);
