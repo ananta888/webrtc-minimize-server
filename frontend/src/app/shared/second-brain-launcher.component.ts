@@ -57,8 +57,8 @@ export function privateEmbeddedUrl(raw:string):string|null{
     </div>
     @if(frameSource();as source){
       <section class="embedded" aria-label="Eingebettete private Dokumentenverwaltung">
-        <iframe title="Private Second-Brain-Dokumentenverwaltung" [src]="source" sandbox="allow-scripts allow-same-origin allow-downloads" referrerpolicy="no-referrer"></iframe>
-        <small>Falls die Dokumentenansicht leer bleibt: Tailscale verbinden. Falls der Browser nach Zugriff aufs lokale Netzwerk fragt, erlaube ihn nur für diese Meet-Seite. Alternativ nutze die separate Briefkamera. Meet kann deine Dokumente im eingebetteten Fenster weder lesen noch weitergeben.</small>
+        <iframe title="Private Second-Brain-Dokumentenverwaltung" [src]="source" sandbox="allow-scripts allow-same-origin allow-downloads" referrerpolicy="no-referrer" allow="local-network"></iframe>
+        <small aria-live="polite">{{networkNotice()}}</small><small>Falls die Dokumentenansicht leer bleibt: Tailscale verbinden. Im Browser bei webrtc.ananta.de über die Website-Informationen / Website-Einstellungen den Zugriff aufs lokale Netzwerk erlauben (falls angeboten), dann die Dokumentenansicht schließen und erneut öffnen. Die Erlaubnis wird nie automatisch erteilt. Alternativ nutze die separate Briefkamera. Meet kann deine Dokumente im eingebetteten Fenster weder lesen noch weitergeben.</small>
       </section>
     }
     <details class="card"><summary>Weitere Verbindungen und lokale Kamera</summary>
@@ -91,6 +91,7 @@ export class SecondBrainLauncherComponent{
   readonly roomInput=signal("");
   readonly binding=signal<string|null>(null);
   readonly roomNote=signal("");
+  readonly networkNotice=signal("");
   readonly roomCandidate=computed(()=>privateEmbeddedUrl(this.roomInput().trim())?privateCaptureUrl(this.roomInput().trim()):null);
   readonly embeddedCandidate=privateEmbeddedUrl;
   private readonly sanitizer=inject(DomSanitizer);
@@ -156,9 +157,26 @@ export class SecondBrainLauncherComponent{
   open(){
     const room=this.selectedRoom(),bound=this.binding(),identity=this.identityKey();
     const url=bound?privateEmbeddedUrl(bound):null;
-    if(room&&url&&identity)this.opened.set({identity,room:room.roomId,url});
+    if(room&&url&&identity){
+      this.opened.set({identity,room:room.roomId,url});
+      void this.checkNetworkPermission(identity,room.roomId,url);
+    }
   }
-  hide(){this.opened.set(null)}
+  private async checkNetworkPermission(identity:string,room:string,url:string){
+    this.networkNotice.set("Für den Zugriff auf dein privates Gerät kann der Browser eine einmalige Netzwerkerlaubnis verlangen.");
+    if(!navigator.permissions?.query)return;
+    try{
+      // Query only: do not prompt, request or auto-grant permissions.
+      const status=await navigator.permissions.query({name:"local-network" as PermissionName});
+      const update=()=>{
+        const active=this.opened();
+        if(!active||active.identity!==identity||active.room!==room||active.url!==url)return;
+        this.networkNotice.set(status.state==="granted"?"Browser-Netzwerkerlaubnis vorhanden; private Geräteverbindung wird separat geprüft.":status.state==="denied"?"Browser-Netzwerkerlaubnis ist blockiert. Erlaube den lokalen Netzwerkzugriff in den Website-Einstellungen, wenn du diese private Verbindung nutzen möchtest.":"Browser-Netzwerkerlaubnis steht aus. Bestätige die Abfrage im Browser, wenn du diese private Verbindung nutzen möchtest.");
+      };
+      update();
+    }catch{/* Unsupported permission-query feature: keep manual prompt guidance. */}
+  }
+  hide(){this.opened.set(null);this.networkNotice.set("")}
   save(){
     const valid=this.candidate();
     if(!valid||!this.identityKey())return;

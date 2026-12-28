@@ -106,7 +106,7 @@ test("owner-selected private room embedding is account-and-room local, explicit,
       assert.equal(frameRequests.length,0);
       await p.getByRole("button",{name:"Dokumente hier öffnen"}).click();
       const frame=p.locator('iframe[title="Private Second-Brain-Dokumentenverwaltung"]');await frame.waitFor();
-      assert.equal(await frame.getAttribute("src"),firstUrl);assert.equal(await frame.getAttribute("sandbox"),"allow-scripts allow-same-origin allow-downloads");assert.equal(await frame.getAttribute("referrerpolicy"),"no-referrer");assert.equal(await frame.getAttribute("allow"),null);
+      assert.equal(await frame.getAttribute("src"),firstUrl);assert.equal(await frame.getAttribute("sandbox"),"allow-scripts allow-same-origin allow-downloads");assert.equal(await frame.getAttribute("referrerpolicy"),"no-referrer");assert.equal(await frame.getAttribute("allow"),"local-network");
       await p.frameLocator('iframe[title="Private Second-Brain-Dokumentenverwaltung"]').getByRole("heading",{name:"Isolierte Dokumentenansicht"}).waitFor();
       assert.equal(await frame.evaluate(f=>f.contentDocument===null),true);
       await selector.selectOption(two);await frame.waitFor({state:"detached"});
