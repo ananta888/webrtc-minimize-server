@@ -91,10 +91,10 @@
     {
       "id": "managed-room-access",
       "title": "Dauerhafte Raumverwaltung und Einladungen durch Raum-Owner",
-      "status": "in_progress",
+      "status": "partial",
       "priority": "P0",
       "risk": "high",
-      "progress_percent": 85,
+      "progress_percent": 90,
       "acceptance_criteria": [
         "Authentifizierte registrierte Räume bleiben bei Leerlauf und Neustart erhalten; Besitzer und angenommene Einladungen bleiben kontogebunden.",
         "Private Räume nur Owner, angenommene Einladung oder separat autorisierte Maschinen; öffentliche und private Sperren bei Ticket und WebSocket prüfen.",
@@ -105,7 +105,10 @@
         "11/11 RoomDirectory tests including v1 schema migration, expired idle interval, restart, invitation revocation and expiry, persistent ACL.",
         "3/3 focused HTTP and actual WebSocket integration tests, including ticket issued before ban, public persistent ban and private re-invite after unban.",
         "Desktop Chromium 1320px + mobile Firefox 390px actual isolated signed OIDC synthetic identities: private creation, durable reload, invite redemption, real WebSocket join, owner outside-room management, ban/unban, fresh-session owner exact room ID.",
-        "Full frontend 1832/1832 and Angular production build; runtime stage checksums verified. Node integration full suite running, live cutover pending."
+        "Full frontend 1832/1832 and Angular production build; runtime stage checksums verified. Node integration full suite running, live cutover pending.",
+        "Full Node22 check preparation: 1832/1832 frontend tests, build, security leakage and Go gates passed. Full Node suite: 1819 tests, 1790 pass, 7 fail, 22 explicit skips. Six native media Director/audio/chaos/handoff failures reproduce identically on original 1757 baseline (documented Dec27); seventh was old private-room-code federation test fixture, updated to owner-issued invite redemption and rerun 4/4 targeted HTTP/WS pass. No runtime change for fixture correction.",
+        "Explicit Node22 sequential actual R19 browsers: Pair encrypted two-peer transport/revoke (no local model), Presenter/peer chat and exact R19 view, managed private room owner/guest, private Second Brain launcher all 4/4 PASS; no skips, clean exit0.",
+        "Exact derived image candidate built and isolated on Oracle; schema1 copy→2 integrity and room identity preserved, only existing updated_at bump. Live rollout coordinated separately; no user or public room created during isolated tests."
       ]
     }
   ],
@@ -113,8 +116,8 @@
     "total": 4,
     "by_status": {
       "todo": 1,
-      "in_progress": 1,
-      "partial": 0,
+      "in_progress": 0,
+      "partial": 1,
       "blocked": 0,
       "done": 2
     },
@@ -147,14 +150,15 @@
   "progress_summary": {
     "state": "in_progress",
     "todo_remaining": 1,
-    "in_progress": 1,
-    "partial": 0,
+    "in_progress": 0,
+    "partial": 1,
     "blocked": 0,
     "done": 2
   },
   "summary_notes": [
     "Hub-/Companion-Selbstheilung liegt in ananta (todos/active/todo.meet-public-room-self-heal.json).",
     "Kein Deployment; kein npm run check (Slice); gezielte node --test-Laeufe in docker node:22.",
-    "28.12.2026: Kandidat für dauerhafte Raumverwaltung und Einmal-Einladungen lokal geprüft; Produktiv-Deploy und vollständiges Block-Gate ausstehend. Schema 2 erfordert konsistentes Backup und explizite Rückrollentscheidung bei neuen v2-Schreibvorgängen."
+    "28.12.2026: Kandidat für dauerhafte Raumverwaltung und Einmal-Einladungen lokal geprüft; Produktiv-Deploy und vollständiges Block-Gate ausstehend. Schema 2 erfordert konsistentes Backup und explizite Rückrollentscheidung bei neuen v2-Schreibvorgängen.",
+    "28.12.2026: Full prepare grün; vollständige Node-Suite nicht grün wegen sechs reproduzierter Altfehler und einer korrigierten Test-Fixture. Alle gezielten Raum-, Federation-, Pair-, Presenter-, Launcher- und Authentisierungsregressionen grün. Produktivabnahme erfolgt separat. Kein permanent lösbarer Raum im aktuellen Scope."
   ]
 }

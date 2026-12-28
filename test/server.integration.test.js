@@ -1389,6 +1389,19 @@ test("one browser atomically authorizes two owned agents for federation and cros
   const room = await create.json();
   const browsers = [];
   for (const subject of Object.keys(identities)) {
+    if (subject !== "owner") {
+      // The fixture uses a real registered private room; a raw code no longer
+      // grants access. Authorize each synthetic federation peer explicitly.
+      const invitation = await fetch(app.httpUrl + "/api/rooms/" + room.roomId + "/invite", {
+        method: "POST", headers: { "content-type": "application/json", origin: app.httpUrl, authorization: "Bearer owner" }, body: "{}",
+      });
+      assert.equal(invitation.status, 201);
+      const token = new URLSearchParams(new URL((await invitation.json()).inviteUrl).hash.slice(1)).get("roomInvite");
+      const claim = await fetch(app.httpUrl + "/api/rooms/" + room.roomId + "/claim", {
+        method: "POST", headers: { "content-type": "application/json", origin: app.httpUrl, authorization: "Bearer " + subject }, body: JSON.stringify({ token }),
+      });
+      assert.equal(claim.status, 200);
+    }
     const client = await connectAuthorized(app, room.roomId, subject, { authorization: `Bearer ${subject}` });
     const welcome = await client.next((message) => message.type === "welcome");
     browsers.push({ subject, client, peerId: welcome.peerId });
